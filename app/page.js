@@ -61,7 +61,6 @@ const ALL_COLUMN_KEYS = [
   "distance52wHigh",
   "maxDrawdown52w",
   "netAssets",
-  "seasonality",
   "borsa",
 ];
 
@@ -73,7 +72,6 @@ const DEFAULT_VISIBLE_COLUMNS = [
   "ter",
   "currency",
   "maxDrawdown52w",
-  "seasonality",
   "score",
   "price",
   "borsa",
@@ -119,7 +117,7 @@ const COLUMN_WIDTHS = {
 const I18N = {
   it: {
     pageTitle: "ETF Performance Screener",
-    pageSubtitle: " Momentum, trend, volume, rischio e stagionalità in una sola vista",
+    pageSubtitle: "Momentum, trend, volume e rischio per confrontare gli ETF",
     langItalian: "Italiano",
     langEnglish: "Inglese",
     guideButton: "Guida",
@@ -179,7 +177,7 @@ const I18N = {
     removeSimulation: "Rimuovi simulazione",
     futureSeasonality: "Stagionalità future",
     analyzeFiltered: "Analizza stagionalità ETF filtrati",
-    hint: "Questo screener combina momentum, trend, volume, rischio e stagionalità. I tooltip aiutano a interpretare velocemente la lettura.",
+    hint: "Questo screener combina momentum, trend, volume e rischio. La stagionalità è nella pagina dedicata.",
     scrollHint: "Suggerimento: scorri orizzontalmente per vedere tutte le colonne.",
     statusLoading: "caricamento in corso...",
     statusSeasonality: (done, total) => `stagionalità ${done}/${total}`,
@@ -211,7 +209,7 @@ const I18N = {
           items: [
             "Il backend scarica quotazioni e storico dai provider, poi calcola indicatori come RSI, trend, drawdown e rendimenti multi-orizzonte.",
             "La tabella principale mostra ogni ETF come una riga comparabile, ordinabile e filtrabile.",
-            "I pulsanti azione aprono modali di approfondimento (forza relativa e stagionalità) e la pagina dedicata alle stagionalità future.",
+            "I pulsanti aprono gli approfondimenti; la stagionalità è nella pagina dedicata.",
           ],
         },
         {
@@ -223,7 +221,6 @@ const I18N = {
             "AUM minimo (milioni): esclude ETF troppo piccoli in termini di masse gestite.",
             "TER massimo (%): elimina ETF con costi superiori alla soglia.",
             "Dati AUM/TER mancanti: scegli se includere o escludere righe con dati incompleti.",
-            "Success rate stagionale min. (%): imposta la soglia minima di affidabilita storica per evidenziare finestre stagionali.",
           ],
         },
         {
@@ -232,8 +229,7 @@ const I18N = {
             "Azzera filtri: resetta tutti i criteri di ricerca.",
             "Aggiorna quotazioni: forza un refresh dati lato server.",
             "Forza relativa: confronta i rendimenti degli ETF nel periodo selezionato, senza misurare flussi di capitale.",
-            "stagionalità future: apre la pagina secondaria con focus su finestre stagionali favorevoli future o attive.",
-            "Analizza stagionalità ETF filtrati: pre-carica in cache i dettagli stagionali degli ETF attualmente visibili.",
+            "Stagionalità future: apre la ricerca stagionale per watchlist, ticker selezionati o catalogo.",
           ],
         },
         {
@@ -245,7 +241,7 @@ const I18N = {
             "Dist SMA200 e Cross SMA50/200 completano la lettura strutturale di lungo periodo; l'asterisco sul cross segnala un cambio nelle ultime 5 sedute.",
             "Score sintetizza piu segnali in un unico valore 0-100.",
             "Status traduce le metriche del profilo Long term, Short term o Custom in Strong Buy/Buy/Hold/Sell; scegli il profilo da Impostazioni e clicca il badge per l'analisi completa.",
-            "Seasonality segnala allineamento tra fase tecnica attuale e finestre storicamente favorevoli.",
+            "Clicca il ticker per aprire la pagina stagionale con quel fondo selezionato.",
           ],
         },
         {
@@ -275,16 +271,15 @@ const I18N = {
             "3Y: formula R_3Y% = ((Close_t / Close_{t-756}) - 1) * 100 circa. Esempio: 160 vs 100 => +60% cumulato. Aiuta a distinguere forza strutturale da fasi brevi favorevoli.",
             "5Y: formula R_5Y% = ((Close_t / Close_{t-1260}) - 1) * 100 circa. Esempio: 210 vs 100 => +110% cumulato. Utile per confrontare resilienza in cicli di mercato completi.",
             "10Y: formula R_10Y% = ((Close_t / Close_{t-2520}) - 1) * 100 circa. Esempio: 330 vs 100 => +230% cumulato. Misura la capacita del tema/indice di creare valore nel lungo periodo.",
-            "Seasonality: criterio di allineamento = data corrente dentro finestra con media > 0 e success rate >= soglia (es. 60%) su 10/15/20 anni. Esempio: 11 anni positivi su 15 => 73.3%; se anche trend e score sono forti, il contesto operativo migliora.",
+            "Successo stagionale: percentuale di finestre storiche con rendimento positivo; il numero di osservazioni e la copertura sono essenziali per interpretarlo.",
             "Borsa (Exchange): sede di quotazione. Esempio pratico: conoscere NYSE, NASDAQ o Borsa Italiana aiuta a gestire orari di apertura, spread in pre-market e conversione valutaria.",
           ],
         },
         {
-          title: "Dettaglio stagionalità (modal)",
+          title: "Dettaglio stagionalità",
           items: [
-            "Si apre cliccando il ticker o il pulsante Dettaglio nella colonna Seasonality.",
-            "Finestre stagionali: confronta rendimento medio e success rate su 10/15/20 anni.",
-            "Giorni comuni 10/15/20: mostra solo date con comportamento positivo consistente nelle tre profondita storiche.",
+            "Apri la pagina stagionale, avvia un'analisi e mostra le statistiche del risultato.",
+            "Confronta rendimento e success rate su 10/15/20/30 anni, quando lo storico è sufficiente.",
             "Tutti i giorni: tabella completa giornaliera con media, mediana, migliore/peggiore seduta e campioni, separati anche in Bull/Bear.",
             "Mesi: vista aggregata mensile con campioni Bull/Bear, basati su SPY sopra/sotto SMA200 alla data dell'osservazione.",
           ],
@@ -300,9 +295,9 @@ const I18N = {
         {
           title: "Pagina secondaria: stagionalità future",
           items: [
-            "Classifica ETF con finestre stagionali promettenti e success rate elevato.",
-            "Apri dettaglio per ogni ticker per rivedere le stesse analisi avanzate disponibili nella home.",
-            "Utile per costruire watchlist orientate al timing storico, da integrare sempre con trend e rischio correnti.",
+            "Cerca finestre future nell'intervallo oppure analizza un periodo esatto, mostrando la copertura storica.",
+            "Il regime bull/bear usa SPY e SMA200 alla prima seduta della finestra storica.",
+            "La ricerca ottimizza sugli stessi dati storici e può sovrastimare i risultati; non è una previsione.",
           ],
         },
       ],
@@ -537,7 +532,7 @@ const I18N = {
       score: {
         formula: "Punteggio additivo 0-100 (poi troncato a 100): +12 se Prezzo>SMA20; +10 se SMA20>SMA50; +10 se SMA50>SMA200; fino a +20 da RSI14 (RSI 35 => 0 punti, RSI>=61 satura a 20); fino a +18 da Positivi20 (20/20 giorni positivi => 18 punti); fino a +10 da RVOL (RVOL>=1.63 satura a 10); fino a +10 da Volatilita20D, in modo inverso (piu bassa e meglio: da 35% in su, 0 punti); fino a +10 da Distanza SMA20, in modo simmetrico (il massimo si ha quando il prezzo e vicino alla SMA20, e cala sia se il prezzo e molto sopra sia se e molto sotto); infine fino a +5 punti di qualita in base a masse gestite, costo (TER) ed eta del fondo.",
         purpose: "Riassume in un unico numero trend tecnico, momentum, rischio e qualita del fondo, per confrontare rapidamente molti ETF senza dover leggere ogni singola colonna.",
-        example: "Prezzo>SMA20 (+12), SMA20>SMA50 (+10), SMA50>SMA200 (+10), RSI 55 => +15.4, Positivi20=14/20 => +12.6, RVOL 1.2 => +4.8, Vol20D 22% => +2.1, Dist.SMA20 6% => +6, Qualita 3 => totale ~76. Nota importante: lo Score NON include la stagionalità (mostrata a parte nella colonna Seasonality) e penalizza sia l'eccesso di volatilita sia le forti estensioni dal prezzo medio: per questo ETF a leva o su materie prime/minerari (es. URA) restano spesso su punteggi contenuti anche con un trend di fondo forte.",
+        example: "Prezzo>SMA20 (+12), SMA20>SMA50 (+10), SMA50>SMA200 (+10), RSI 55 => +15.4, Positivi20=14/20 => +12.6, RVOL 1.2 => +4.8, Vol20D 22% => +2.1, Dist.SMA20 6% => +6, Qualita 3 => totale ~76. Nota importante: lo Score NON include la stagionalità (disponibile nella pagina dedicata) e penalizza sia l'eccesso di volatilita sia le forti estensioni dal prezzo medio: per questo ETF a leva o su materie prime/minerari (es. URA) restano spesso su punteggi contenuti anche con un trend di fondo forte.",
       },
       status: {
         formula: "Ogni metrica (trend, RSI14, Positivi20, Dist SMA20, RVOL, Vol20D, 52W High, Max DD 52W, rendimento 1M, qualita del fondo) assegna un voto da -3 a +3 con una motivazione testuale. La somma dei voti decide l'etichetta: >=9 Strong Buy, >=3 Buy, >=-3 Hold, altrimenti Sell. Strong Buy richiede inoltre un Trend Forte confermato; un Trend Forte non puo mai risultare Sell.",
@@ -595,47 +590,10 @@ const I18N = {
         example: "Un ETF quotato su NASDAQ segue orari e festivita USA; uno su Borsa Italiana segue orari e festivita italiane/europee.",
       },
     },
-    season: {
-      loading: "Caricamento fino a 20 anni di storico giornaliero...",
-      titleFallback: "stagionalità",
-      intro: "Storico disponibile circa",
-      years: "anni",
-      dateFormat: "Le date sono mostrate nel formato GG/MM.",
-      close: "Chiudi",
-      cardTitle: (date, w) => `Oggi ${date} · ultimi ${w} anni`,
-      successRate: "Success rate",
-      samples: "campioni",
-      tabWindows: "Finestre stagionali",
-      tabIntersection: "Giorni comuni 10/15/20",
-      tabDaily: "Tutti i giorni",
-      tabMonthly: "Mesi",
-      activeWindows: "Finestre stagionali attive",
-      minSuccess: "success rate minimo",
-      windowsHint: "Ogni finestra contiene la data odierna e privilegia coerenza tra 10/15/20 anni.",
-      positiveIntersection: "Intersezione stagionale positiva",
-      intersectionHint: "Sono inclusi solo i giorni con rendimento medio positivo in tutte le finestre.",
-      noWindow: "Nessuna finestra soddisfa la soglia selezionata.",
-      noDay: "Nessun giorno soddisfa la soglia.",
-      from: "dal",
-      to: "al",
-      window: "Finestra",
-      duration: "Durata",
-      minSuccessCol: "Successo minimo",
-      dayDate: "Data GG/MM",
-      average: "Media",
-      median: "Mediana",
-      best: "Migliore",
-      worst: "Peggiore",
-      month: "Mese",
-      count: "N",
-      dayLabel: "gg",
-      yearsLabel: "anni",
-      months: ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"],
-    },
   },
   en: {
     pageTitle: "ETF Performance Screener",
-    pageSubtitle: "Momentum, trend, volume, risk, and seasonality in one view",
+    pageSubtitle: "Momentum, trend, volume, and risk for comparing ETFs",
     langItalian: "Italian",
     langEnglish: "English",
     guideButton: "Guide",
@@ -695,7 +653,7 @@ const I18N = {
     removeSimulation: "Remove simulation",
     futureSeasonality: "Future seasonality",
     analyzeFiltered: "Analyze filtered ETF seasonality",
-    hint: "This screener combines momentum, trend, volume, risk, and seasonality. Tooltips help you read signals quickly.",
+    hint: "This screener combines momentum, trend, volume, and risk. Seasonality is on its dedicated page.",
     scrollHint: "Tip: scroll horizontally to view all columns.",
     statusLoading: "loading in progress...",
     statusSeasonality: (done, total) => `seasonality ${done}/${total}`,
@@ -727,7 +685,7 @@ const I18N = {
           items: [
             "The backend fetches quote/history data and computes indicators such as RSI, trend structure, drawdown, and multi-horizon returns.",
             "The main table displays each ETF as a comparable row that you can sort and filter.",
-            "Action buttons open deeper views (relative strength and seasonality) plus a dedicated future-seasonality page.",
+            "Action buttons open deeper views; seasonality has a dedicated page.",
           ],
         },
         {
@@ -739,7 +697,6 @@ const I18N = {
             "Minimum AUM (millions): excludes funds below your size threshold.",
             "Maximum TER (%): removes ETFs with costs above your threshold.",
             "Missing AUM/TER data: choose whether incomplete rows are included or excluded.",
-            "Min seasonal success rate (%): minimum historical reliability required for seasonal highlights.",
           ],
         },
         {
@@ -748,8 +705,7 @@ const I18N = {
             "Reset filters: clears all active filter criteria.",
             "Refresh quotes: forces a server-side market data refresh.",
             "Relative strength: compares ETF returns over the selected period, without measuring capital flows.",
-            "Future seasonality: opens the secondary page focused on active/upcoming favorable windows.",
-            "Analyze filtered ETF seasonality: preloads seasonality details for the currently visible ETF set.",
+            "Future seasonality: searches the watchlist, selected tickers or catalog.",
           ],
         },
         {
@@ -760,7 +716,7 @@ const I18N = {
             "52W High and Max DD 52W describe distance from highs and downside severity.",
             "Score combines multiple signals into a single 0-100 ranking value.",
             "Status turns trend, RSI, volume, risk, and momentum into a Strong Buy/Buy/Hold/Sell call; click the badge to open the dialog with the full analysis.",
-            "Seasonality indicates alignment between current setup and historically favorable windows.",
+            "Click a ticker to open the seasonality page with that fund selected.",
           ],
         },
         {
@@ -790,16 +746,15 @@ const I18N = {
             "3Y return: formula R_3Y% = ((Close_t / Close_{t-756}) - 1) * 100 approx. Example: 160 vs 100 => +60% cumulative. Helps separate structural winners from short-lived moves.",
             "5Y return: formula R_5Y% = ((Close_t / Close_{t-1260}) - 1) * 100 approx. Example: 210 vs 100 => +110% cumulative. Good for comparing resilience across full cycles.",
             "10Y return: formula R_10Y% = ((Close_t / Close_{t-2520}) - 1) * 100 approx. Example: 330 vs 100 => +230% cumulative. Captures long-run compounding power of the theme/index.",
-            "Seasonality: alignment criterion = current date inside a window with average return > 0 and success rate >= threshold (for example 60%) across 10/15/20-year depths. Example: 11 positive years out of 15 => 73.3%; if trend and score are also strong, timing context improves.",
+            "Seasonal win rate: percentage of historical windows with positive returns; sample count and coverage are essential to interpreting it.",
             "Exchange: listing venue. Practical example: NYSE, NASDAQ, and Borsa Italiana differ in opening windows, spread behavior, and intraday liquidity patterns.",
           ],
         },
         {
-          title: "Seasonality detail modal",
+          title: "Seasonality details",
           items: [
-            "Open it by clicking the ticker or the Details button in the Seasonality column.",
-            "Seasonal windows compares average return and success rate across 10/15/20-year depths.",
-            "Shared days 10/15/20 keeps only dates with consistently positive behavior across all depths.",
+            "Open the seasonality page, run an analysis and expand a result's statistics.",
+            "Compare returns and win rates over 10/15/20/30 years where history is sufficient.",
             "All days shows the full day-level table with average, median, best/worst day, and sample count.",
             "Months provides monthly aggregates to spot seasonally strong or weak periods.",
           ],
@@ -815,9 +770,9 @@ const I18N = {
         {
           title: "Secondary page: Future seasonality",
           items: [
-            "Ranks ETFs with promising active/upcoming seasonal windows and stronger success rates.",
-            "Open details on each ticker to inspect the same advanced analytics from the home page.",
-            "Best used to build timing-oriented watchlists, always combined with current trend and risk context.",
+            "Search for future windows within a range or analyze an exact period, showing historical coverage.",
+            "Bull/bear uses SPY and its SMA200 on the historical window's first session.",
+            "Searching the same historical data can overstate results; it is not a forecast.",
           ],
         },
       ],
@@ -1051,7 +1006,7 @@ const I18N = {
       score: {
         formula: "Additive 0-100 score (capped at 100): +12 if Price>SMA20; +10 if SMA20>SMA50; +10 if SMA50>SMA200; up to +20 from RSI14 (RSI 35 => 0 points, RSI>=61 saturates at 20); up to +18 from Positive20 (20/20 positive days => 18 points); up to +10 from RVOL (RVOL>=1.63 saturates at 10); up to +10 from Volatility20D, inversely (lower is better: from 35% up, 0 points); up to +10 from Distance from SMA20, symmetrically (max when price is close to SMA20, drops both when far above and far below); finally up to +5 quality points based on AUM, cost (TER), and fund age.",
         purpose: "Summarizes technical trend, momentum, risk, and fund quality into a single number to quickly compare many ETFs without reading every column.",
-        example: "Price>SMA20 (+12), SMA20>SMA50 (+10), SMA50>SMA200 (+10), RSI 55 => +15.4, Positive20=14/20 => +12.6, RVOL 1.2 => +4.8, Vol20D 22% => +2.1, Dist.SMA20 6% => +6, Quality 3 => total ~76. Important note: Score does NOT include seasonality (shown separately in the Seasonality column) and penalizes both excess volatility and strong extensions from the average price: this is why leveraged or commodity/mining ETFs (e.g. URA) often keep contained scores even with a strong underlying trend.",
+        example: "Price>SMA20 (+12), SMA20>SMA50 (+10), SMA50>SMA200 (+10), RSI 55 => +15.4, Positive20=14/20 => +12.6, RVOL 1.2 => +4.8, Vol20D 22% => +2.1, Dist.SMA20 6% => +6, Quality 3 => total ~76. Important note: Score does NOT include seasonality (available on its dedicated page) and penalizes both excess volatility and strong extensions from the average price: this is why leveraged or commodity/mining ETFs (e.g. URA) often keep contained scores even with a strong underlying trend.",
       },
       status: {
         formula: "Each metric (trend, RSI14, Positive20, Dist SMA20, RVOL, Vol20D, 52W High, Max DD 52W, 1M return, fund quality) casts a -3 to +3 vote with a text reason. The sum of votes decides the label: >=9 Strong Buy, >=3 Buy, >=-3 Hold, otherwise Sell. Strong Buy additionally requires a confirmed Strong trend; a Strong trend can never be rated Sell.",
@@ -1109,43 +1064,6 @@ const I18N = {
         example: "An ETF listed on NASDAQ follows US trading hours and holidays; one listed on Borsa Italiana follows Italian/European hours and holidays.",
       },
     },
-    season: {
-      loading: "Loading up to 20 years of daily history...",
-      titleFallback: "Seasonality",
-      intro: "Available history about",
-      years: "years",
-      dateFormat: "Dates are shown as DD/MM.",
-      close: "Close",
-      cardTitle: (date, w) => `Today ${date} · last ${w} years`,
-      successRate: "Success rate",
-      samples: "samples",
-      tabWindows: "Seasonal windows",
-      tabIntersection: "Shared days 10/15/20",
-      tabDaily: "All days",
-      tabMonthly: "Months",
-      activeWindows: "Active seasonal windows",
-      minSuccess: "minimum success rate",
-      windowsHint: "Each window includes today's date and favors consistency across 10/15/20-year depths.",
-      positiveIntersection: "Positive seasonal intersection",
-      intersectionHint: "Only days with positive average return across all windows are included.",
-      noWindow: "No window satisfies the selected threshold.",
-      noDay: "No day satisfies the selected threshold.",
-      from: "from",
-      to: "to",
-      window: "Window",
-      duration: "Duration",
-      minSuccessCol: "Min success",
-      dayDate: "Date DD/MM",
-      average: "Average",
-      median: "Median",
-      best: "Best",
-      worst: "Worst",
-      month: "Month",
-      count: "N",
-      dayLabel: "d",
-      yearsLabel: "years",
-      months: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
-    },
   },
 };
 
@@ -1179,12 +1097,6 @@ const formatPrice = (value, currency) =>
   value == null || !Number.isFinite(Number(value))
     ? "-"
     : `${Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}${currency ? ` ${currency}` : ""}`;
-
-const formatDateKey = (key) => {
-  if (!key) return "-";
-  const [m, d] = String(key).split("-");
-  return m && d ? `${d}/${m}` : key;
-};
 
 function trendTone(value) {
   const normalized = String(value || "").trim().toLowerCase();
@@ -1234,7 +1146,7 @@ function getColumnNumericValue(key, row) {
   return row[key];
 }
 
-function getColumnFilterValues(key, row, t, seasonCache, minSuccess) {
+function getColumnFilterValues(key, row, t) {
   if (key === "ticker") return [row.ticker];
   if (key === "name") return [row.name || row.ticker];
   if (key === "category") return row.categories && row.categories.length ? row.categories : ["-"];
@@ -1242,16 +1154,10 @@ function getColumnFilterValues(key, row, t, seasonCache, minSuccess) {
   if (key === "trend") return [localizedTrendLabel(row.trend, t)];
   if (key === "status") return [t.statusLabels[row.status] || row.status || "-"];
   if (key === "borsa") return [row.exchange || "-"];
-  if (key === "seasonality") {
-    const season = seasonCache[row.ticker];
-    const activeWindow = (season?.seasonalWindows || []).find((w) => (w.minSuccessRate ?? 0) >= minSuccess) || null;
-    const score = row.score ?? 0;
-    return [activeWindow ? (score >= 80 ? t.aligned : t.watch) : "-"];
-  }
   return [];
 }
 
-function columnPassesFilter(key, filterValue, row, t, seasonCache, minSuccess) {
+function columnPassesFilter(key, filterValue, row, t) {
   if (!filterValue) return true;
   if (NUMERIC_COLUMN_KEYS.has(key)) {
     const { min, max } = filterValue;
@@ -1261,7 +1167,7 @@ function columnPassesFilter(key, filterValue, row, t, seasonCache, minSuccess) {
     return true;
   }
   if (!filterValue.length) return true;
-  const values = getColumnFilterValues(key, row, t, seasonCache, minSuccess);
+  const values = getColumnFilterValues(key, row, t);
   return values.some((v) => filterValue.includes(v));
 }
 
@@ -1345,13 +1251,7 @@ export default function Home() {
   const [minAum, setMinAum] = useState("");
   const [maxTer, setMaxTer] = useState("");
   const [missing, setMissing] = useState("include");
-  const [seasonCache, setSeasonCache] = useState({});
-  const [modal, setModal] = useState(null);
-  const [modalLoading, setModalLoading] = useState(false);
-  const [scanProgress, setScanProgress] = useState(null);
-  const [watchSeasonScan, setWatchSeasonScan] = useState(null);
   const [lastBatchAt, setLastBatchAt] = useState(null);
-  const [minSuccess, setMinSuccess] = useState(60);
   const [flowOpen, setFlowOpen] = useState(false);
   const [flowPeriod, setFlowPeriod] = useState("monthReturn");
   const [openHeaderKey, setOpenHeaderKey] = useState(null);
@@ -1528,12 +1428,12 @@ export default function Home() {
   const columnOptionsMap = useMemo(() => {
     const ok = rows.filter((r) => r.ok);
     const map = {};
-    for (const key of ["ticker", "name", "category", "currency", "trend", "status", "borsa", "seasonality"]) {
-      const values = ok.flatMap((r) => getColumnFilterValues(key, r, t, seasonCache, minSuccess));
+    for (const key of ["ticker", "name", "category", "currency", "trend", "status", "borsa"]) {
+      const values = ok.flatMap((r) => getColumnFilterValues(key, r, t));
       map[key] = [...new Set(values)].sort((a, b) => String(a).localeCompare(String(b)));
     }
     return map;
-  }, [rows, t, seasonCache, minSuccess]);
+  }, [rows, t]);
 
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
@@ -1559,7 +1459,7 @@ export default function Home() {
       if (mt != null && (x.ter == null ? missing !== "include" : x.ter > mt)) return false;
       if (missing === "exclude" && (x.netAssets == null || x.ter == null)) return false;
       for (const [key, value] of Object.entries(deferredColumnFilters)) {
-        if (!columnPassesFilter(key, value, x, t, seasonCache, minSuccess)) return false;
+        if (!columnPassesFilter(key, value, x, t)) return false;
       }
       return true;
     });
@@ -1569,10 +1469,9 @@ export default function Home() {
       const stringValue = (row) => {
         if (key === "category") return (row.categories || []).join(", ");
         if (key === "borsa") return String(row.exchange || "");
-        if (key === "seasonality") return String(row.score ?? "");
         return String(row[key] || "");
       };
-      if (["ticker", "name", "category", "currency", "trend", "borsa", "seasonality"].includes(key)) {
+      if (["ticker", "name", "category", "currency", "trend", "borsa"].includes(key)) {
         return stringValue(a).localeCompare(stringValue(b)) * dir;
       }
       const numericValue = (row) => (key === "status" ? row.statusPoints : row[key]);
@@ -1580,7 +1479,7 @@ export default function Home() {
     });
 
     return data;
-  }, [rows, deferredSearch, only, excluded, excludeLeveraged, minAum, maxTer, missing, sort, deferredColumnFilters, t, seasonCache, minSuccess, watchlistOnly, watchlist]);
+  }, [rows, deferredSearch, only, excluded, excludeLeveraged, minAum, maxTer, missing, sort, deferredColumnFilters, t, watchlistOnly, watchlist]);
 
   const capitalFlow = useMemo(() => {
     const availableRows = rows.filter((row) => row.ok);
@@ -1649,7 +1548,7 @@ export default function Home() {
     setSort((s) => (
       s.key === key
         ? { key, dir: -s.dir }
-        : { key, dir: ["ticker", "name", "category", "currency", "trend", "borsa", "seasonality"].includes(key) ? 1 : -1 }
+        : { key, dir: ["ticker", "name", "category", "currency", "trend", "borsa"].includes(key) ? 1 : -1 }
     ));
   }
 
@@ -1738,67 +1637,14 @@ export default function Home() {
     }
   }
 
-  async function getSeasonality(ticker, open = true) {
-    if (seasonCache[ticker]) {
-      if (open) setModal(seasonCache[ticker]);
-      return seasonCache[ticker];
-    }
-
-    if (open) setModalLoading(true);
-    try {
-      const r = await fetch(`/api/seasonality?ticker=${encodeURIComponent(ticker)}&windows=10,15,20`, { cache: "no-store" });
-      if (!r.ok) throw new Error(`Seasonality ${r.status}`);
-      const data = await r.json();
-      setSeasonCache((c) => ({ ...c, [ticker]: data }));
-      if (open) setModal(data);
-      return data;
-    } catch (e) {
-      if (open) setModal({ error: e.message, ticker });
-      return null;
-    } finally {
-      if (open) setModalLoading(false);
-    }
-  }
-
-  async function scanVisible() {
-    const tickers = filtered.map((x) => x.ticker);
-    setScanProgress({ done: 0, total: tickers.length });
-
-    let cursor = 0;
-    const workers = Array.from({ length: 2 }, async () => {
-      while (true) {
-        const i = cursor++;
-        if (i >= tickers.length) return;
-        await getSeasonality(tickers[i], false);
-        setScanProgress((p) => (p ? { ...p, done: p.done + 1 } : p));
-      }
-    });
-
-    await Promise.all(workers);
-  }
-
-  async function scanWatchlist() {
-    const tickers = [...watchlist];
-    setWatchSeasonScan({ done: 0, total: tickers.length, failed: 0, running: true });
-    let cursor = 0;
-    await Promise.all(Array.from({ length: 2 }, async () => {
-      while (cursor < tickers.length) {
-        const ticker = tickers[cursor++];
-        const result = await getSeasonality(ticker, false);
-        setWatchSeasonScan((current) => ({ ...current, done: current.done + 1, failed: current.failed + (result ? 0 : 1) }));
-      }
-    }));
-    setWatchSeasonScan((current) => ({ ...current, running: false }));
-  }
-
   function renderCell(key, row, rowState) {
-    const { trendLabel, rsi, score, seasonLabel, seasonTone, profileStatus } = rowState;
+    const { trendLabel, rsi, score, profileStatus } = rowState;
 
     if (key === "ticker") {
       return (
         <td className="tickerCell">
           <div className="tickerCellInner">
-            <button className="tickerButton" onClick={() => { void getSeasonality(row.ticker, true); }}>{row.ticker}</button>
+            <Link className="tickerButton" href={`/future-seasonality?ticker=${encodeURIComponent(row.ticker)}`}>{row.ticker}</Link>
             <div className="tickerActions">
               <button
                 type="button"
@@ -1834,11 +1680,9 @@ export default function Home() {
     if (key === "currency") return <td>{row.currency || "-"}</td>;
     if (key === "insights") {
       const signals = screeningInsights(row, lang);
-      const activeWindow = (seasonCache[row.ticker]?.seasonalWindows || []).find((window) => (window.minSuccessRate ?? 0) >= minSuccess);
       return <td className="insightsCell">
         <div>{lang === "it" ? "Ordine" : "Sorted by"}: {t.columns[sort.key] || sort.key}</div>
         <div>Score {fmt(row.score, 0)} · SMA20 {pct(row.distanceSma20)} · RVOL {row.relativeVolume == null ? "-" : `${fmt(row.relativeVolume, 1)}x`}</div>
-        {activeWindow && <div>{lang === "it" ? "Finestra storica" : "Historical window"}: {formatDateKey(activeWindow.startKey)}–{formatDateKey(activeWindow.endKey)} ({fmt(activeWindow.minSuccessRate, 0)}%)</div>}
         {signals.map((signal) => <details key={signal.label} className="insightBadge"><summary title={signal.reason}>{signal.label}</summary><span>{signal.reason}</span></details>)}
       </td>;
     }
@@ -1893,38 +1737,20 @@ export default function Home() {
     if (key === "year3Return") return <td className={cls(row.year3Return)}>{pct(row.year3Return)}</td>;
     if (key === "year5Return") return <td className={cls(row.year5Return)}>{pct(row.year5Return)}</td>;
     if (key === "year10Return") return <td className={cls(row.year10Return)}>{pct(row.year10Return)}</td>;
-    if (key === "seasonality") {
-      return (
-        <td title={tooltip(t.tooltip.seasonality, t.tooltipBody.seasonality)}>
-          <div className="seasonalityCell">
-            <span className={`seasonDot ${seasonTone}`} aria-label={seasonLabel} title={seasonLabel} />
-            <button type="button" className="button small detailButton" onClick={() => { void getSeasonality(row.ticker, true); }}>
-              {t.detail}
-            </button>
-          </div>
-        </td>
-      );
-    }
     if (key === "borsa") return <td>{row.exchange || "-"}</td>;
     return <td>-</td>;
   }
 
-  const statusText = `${t.statusLoaded(loaded, total, filtered.length)}${loading ? ` · ${t.statusLoading}` : ""}${
-    scanProgress ? ` · ${t.statusSeasonality(scanProgress.done, scanProgress.total)}` : ""
-  }`;
+  const statusText = `${t.statusLoaded(loaded, total, filtered.length)}${loading ? ` · ${t.statusLoading}` : ""}`;
   const selectedFlow = capitalFlow.rankings[flowPeriod] || { inflow: [], outflow: [] };
 
   const tableBody = useMemo(() => (
     <tbody>
       {pageRows.map((x) => {
-        const season = seasonCache[x.ticker];
-        const activeWindow = (season?.seasonalWindows || []).find((w) => (w.minSuccessRate ?? 0) >= minSuccess) || null;
         const trendLabel = localizedTrendLabel(x.trend || "-", t);
         const rsi = x.rsi14 == null ? "-" : fmt(x.rsi14, 0);
         const score = x.score ?? 0;
-        const seasonLabel = activeWindow ? (score >= 80 ? t.aligned : t.watch) : "-";
-        const seasonTone = !activeWindow ? "off" : score >= 80 ? "aligned" : "watch";
-        const rowState = { trendLabel, rsi, score, seasonLabel, seasonTone, profileStatus: computeProfileStatus(x, profile) };
+        const rowState = { trendLabel, rsi, score, profileStatus: computeProfileStatus(x, profile) };
         return (
           <tr key={x.ticker}>
             {orderedVisibleColumns.map((key) => <Fragment key={`${x.ticker}-${key}`}>{renderCell(key, x, rowState)}</Fragment>)}
@@ -1935,7 +1761,7 @@ export default function Home() {
         <tr><td colSpan={Math.max(orderedVisibleColumns.length, 1)} className="loadingBox">{t.noResults}</td></tr>
       )}
     </tbody>
-  ), [pageRows, filtered.length, orderedVisibleColumns, seasonCache, minSuccess, t, profile, watchlist, loading]);
+  ), [pageRows, filtered.length, orderedVisibleColumns, t, profile, watchlist, loading]);
 
   return (
     <main className="page">
@@ -2030,10 +1856,6 @@ export default function Home() {
           </select>
         </Field>
 
-        <Field label={t.minSuccessLabel}>
-          <input type="number" min="0" max="100" value={minSuccess} onChange={(e) => setMinSuccess(Number(e.target.value || 0))} />
-        </Field>
-
         <Field label="Watchlist">
           <button className={`button ${watchlistOnly ? "primary" : ""}`} onClick={() => setWatchlistOnly((value) => !value)}>Solo watchlist ({watchlist.length})</button>
         </Field>
@@ -2066,33 +1888,26 @@ export default function Home() {
         <button className="button primary" onClick={() => setSimulationsOpen(true)}>{t.simulations} ({simulations.length})</button>
         <button className="button" onClick={() => setPortfolioToolsOpen(true)}>{lang === "it" ? "Confronto e PAC" : "Compare and save"}</button>
         <Link href="/future-seasonality" className="button">{t.futureSeasonality}</Link>
-        <button
-          className="button primary"
-          disabled={!filtered.length || scanProgress?.done < scanProgress?.total}
-          onClick={scanVisible}
-        >
-          {t.analyzeFiltered}
-        </button>
+        <Link href="/future-seasonality?scope=screener" className="button" onClick={(event) => {
+          try {
+            sessionStorage.setItem("etf_seasonality_filtered", JSON.stringify(filtered.map((row) => row.ticker)));
+          } catch (error) {
+            event.preventDefault();
+            setError(`${lang === "it" ? "Impossibile trasferire i ticker filtrati" : "Cannot transfer filtered tickers"}: ${error.message}`);
+          }
+        }}>{lang === "it" ? "Stagionalità ETF filtrati" : "Seasonality of filtered ETFs"}</Link>
       </div>
 
       <div className="hint">{lang === "it" ? "Replica, distribuzione, copertura valutaria ed ETN non sono disponibili; l'esclusione usa solo le categorie note e può essere incompleta." : "Replication, distribution, currency hedging and ETNs are unavailable; exclusion uses only known categories and may be incomplete."}</div>
       <div className="hint">{t.hint}</div>
       <div className="status">{error ? <span className="error">{t.statusError}: {error}</span> : statusText}</div>
       <details className="dataStatus">
-        <summary>{lang === "it" ? "Stato dei dati e stagionalità watchlist" : "Data status and watchlist seasonality"}</summary>
+        <summary>{lang === "it" ? "Stato dei dati" : "Data status"}</summary>
         <p>{lang === "it" ? "Ultima risposta API" : "Last API response"}: {lastBatchAt ? new Date(lastBatchAt).toLocaleString(lang) : "-"} · {lang === "it" ? "Cache quotazioni fino a 10 minuti; la data di seduta non coincide necessariamente con l'aggiornamento." : "Quote cache up to 10 minutes; session date is not necessarily the retrieval time."}</p>
         <p>{lang === "it" ? "Ticker con errore" : "Tickers with errors"}: {rows.filter((row) => !row.ok).length}. {lang === "it" ? "Un errore non conferma un delisting." : "An error does not confirm a delisting."}</p>
         <p>{lang === "it" ? "Quotazione mancante tra le risposte valide" : "Missing price among valid responses"}: {rows.filter((row) => row.ok && !Number.isFinite(row.price)).length}</p>
         {rows.some((row) => !row.ok) && <details><summary>{lang === "it" ? "Mostra errori" : "Show errors"}</summary><ul>{rows.filter((row) => !row.ok).map((row) => <li key={row.ticker}>{row.ticker}: {row.error || (lang === "it" ? "errore sconosciuto" : "unknown error")}</li>)}</ul></details>}
-        <button className="button" disabled={!watchlist.length || watchSeasonScan?.running} onClick={scanWatchlist}>{lang === "it" ? "Analizza stagionalità watchlist" : "Analyze watchlist seasonality"}</button>
-        {watchSeasonScan && <p role="status">{watchSeasonScan.done}/{watchSeasonScan.total} · {lang === "it" ? "errori" : "errors"}: {watchSeasonScan.failed}</p>}
-        <p className="hint">{lang === "it" ? "Solo finestre favorevoli attive calcolate su richiesta; finestre future o critiche non sono coperte." : "Only active favorable windows are calculated on request; upcoming or unfavorable windows are not covered."}</p>
-        {watchlist.length > 0 && <ul>{watchlist.map((ticker) => {
-          const row = rows.find((item) => item.ticker === ticker);
-          const season = seasonCache[ticker];
-          const active = season?.seasonalWindows?.find((window) => (window.minSuccessRate ?? 0) >= minSuccess);
-          return <li key={ticker}><strong>{ticker}</strong>: {season ? active ? `${formatDateKey(active.startKey)}–${formatDateKey(active.endKey)} · ${fmt(active.minSuccessRate, 0)}%` : (lang === "it" ? "nessuna finestra attiva sopra soglia" : "no active window above threshold") : (lang === "it" ? "non analizzato" : "not analyzed")} · {lang === "it" ? "seduta" : "session"}: {row?.lastDate ? String(row.lastDate).slice(0, 10) : "-"} · {lang === "it" ? "dati ottenuti" : "fetched"}: {row?.fetchedAt ? new Date(row.fetchedAt).toLocaleString(lang) : "-"}</li>;
-        })}</ul>}
+        <Link href="/future-seasonality" className="button">{lang === "it" ? "Analizza stagionalità watchlist" : "Analyze watchlist seasonality"}</Link>
       </details>
       {watchlistStorageError && <p className="error" role="alert">{lang === "it" ? "Impossibile leggere o salvare la watchlist nel browser: le modifiche potrebbero non essere persistenti." : "Could not read or save the watchlist in this browser: changes may not persist."}</p>}
       <WatchlistManager watchlist={watchlist} setWatchlist={setWatchlist} lang={lang} />
@@ -2216,19 +2031,6 @@ export default function Home() {
 
       {simulationsOpen && <SimulationsModal t={t} lang={lang} simulations={simulations} rows={rows} onClose={() => setSimulationsOpen(false)} onRemove={(id) => setSimulations((current) => current.filter((item) => item.id !== id))} />}
       {portfolioToolsOpen && <PortfolioTools rows={rows} lang={lang} onClose={() => setPortfolioToolsOpen(false)} />}
-
-      {(modalLoading || modal) && (
-        <SeasonModal
-          data={modal}
-          loading={modalLoading}
-          minSuccess={minSuccess}
-          lang={lang}
-          onClose={() => {
-            setModal(null);
-            setModalLoading(false);
-          }}
-        />
-      )}
 
       {columnPickerOpen && (
         <ColumnSelectorModal
@@ -2848,270 +2650,6 @@ function CookieConsentModal({ t, onAccept, onReject }) {
           <button className="button small" onClick={onReject}>{t.cookieReject}</button>
         </div>
       </div>
-    </div>
-  );
-}
-
-function SeasonModal({ data, loading, onClose, minSuccess, lang }) {
-  const [tab, setTab] = useState("windows");
-  const t = I18N[lang].season;
-
-  if (loading) {
-    return (
-      <div className="modalBackdrop" onMouseDown={onClose}>
-        <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
-          <div className="loadingBox">{t.loading}</div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!data) return null;
-
-  const windows = data.windows || [10, 15, 20];
-  const intersection = (data.intersections || []).filter((x) => (x.minSuccessRate ?? 0) >= minSuccess);
-  const seasonalWindows = (data.seasonalWindows || []).filter((x) => (x.minSuccessRate ?? 0) >= minSuccess);
-
-  return (
-    <div className="modalBackdrop" onMouseDown={onClose}>
-      <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="modalHead">
-          <div>
-            <h2>{data.ticker} — {data.name || t.titleFallback}</h2>
-            <div className="hint">
-              {t.intro} {data.availableYears || 0} {t.years}. {t.dateFormat}
-            </div>
-            <div className="hint">Mercato di riferimento: SPY/SMA200 · regime attuale: <strong className={data.benchmark?.regime === "bull" ? "positive" : "negative"}>{data.benchmark?.regime === "bull" ? "Bull" : data.benchmark?.regime === "bear" ? "Bear" : "n/d"}</strong>. Le tabelle separano i campioni storici per regime.</div>
-          </div>
-          <button className="button" onClick={onClose}>{t.close}</button>
-        </div>
-
-        {data.error ? (
-          <div className="error">{data.error}</div>
-        ) : (
-          <>
-            <div className="cards">
-              {windows.map((w) => (
-                <div className="card" key={w}>
-                  <div className="cardTitle">{t.cardTitle(formatDateKey(data.todayKey), w)}</div>
-                  <div className={`cardValue ${cls(data.currentDay?.[w]?.avg)}`}>{pct(data.currentDay?.[w]?.avg)}</div>
-                  <div className="muted">
-                    {t.successRate} {data.currentDay?.[w]?.successRate?.toFixed(1) ?? "-"}% · {data.currentDay?.[w]?.samples || 0} {t.samples}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="tabs">
-              <button className={`tab ${tab === "windows" ? "active" : ""}`} onClick={() => setTab("windows")}>{t.tabWindows}</button>
-              <button className={`tab ${tab === "intersection" ? "active" : ""}`} onClick={() => setTab("intersection")}>{t.tabIntersection}</button>
-              <button className={`tab ${tab === "daily" ? "active" : ""}`} onClick={() => setTab("daily")}>{t.tabDaily}</button>
-              <button className={`tab ${tab === "monthly" ? "active" : ""}`} onClick={() => setTab("monthly")}>{t.tabMonthly}</button>
-            </div>
-
-            {tab === "windows" && <SeasonWindowTable rows={seasonalWindows} windows={windows} minSuccess={minSuccess} lang={lang} />}
-            {tab === "intersection" && (
-              <>
-                <h3 className="sectionTitle">{t.positiveIntersection} · {t.minSuccess} {minSuccess}%</h3>
-                <div className="hint">{t.intersectionHint}</div>
-                <IntersectionTable rows={intersection} windows={windows} lang={lang} />
-              </>
-            )}
-            {tab === "daily" && <DailyTables data={data} windows={windows} lang={lang} />}
-            {tab === "monthly" && <MonthlyTables data={data} windows={windows} lang={lang} />}
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function SeasonWindowTable({ rows, windows, minSuccess, lang }) {
-  const t = I18N[lang].season;
-  return (
-    <>
-      <h3 className="sectionTitle">{t.activeWindows} · {t.minSuccess} {minSuccess}%</h3>
-      <div className="hint">{t.windowsHint}</div>
-      <div className="hint">{lang === "it" ? "Finestre selezionate sui dati storici: il risultato può essere sovrastimato e non garantisce rendimenti futuri." : "Windows are selected on historical data: results may be overstated and do not guarantee future returns."}</div>
-      <div className="tableWrap" style={{ maxHeight: "55vh" }}>
-        <table className="miniTable">
-          <thead>
-            <tr>
-              <th>{t.window}</th>
-              <th>{t.duration}</th>
-              {windows.flatMap((w) => [
-                <th key={`wa${w}`}>{t.average} {w}a</th>,
-                <th key={`wm${w}`}>{t.median} {w}a</th>,
-                <th key={`ww${w}`}>{t.worst} {w}a</th>,
-                <th key={`ws${w}`}>{t.successRate} {w}a</th>,
-                <th key={`wn${w}`}>{t.count} {w}a</th>,
-              ])}
-              <th>{t.minSuccessCol}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={`${r.startKey}-${r.endKey}-${i}`}>
-                <td className="ticker nowrap">{t.from} {formatDateKey(r.startKey)} {t.to} {formatDateKey(r.endKey)}</td>
-                <td>{r.durationDays} {t.dayLabel}</td>
-                {windows.flatMap((w) => [
-                  <td key={`wa${w}-${i}`} className={cls(r.byWindow?.[w]?.avg)}>{pct(r.byWindow?.[w]?.avg)}</td>,
-                  <td key={`wm${w}-${i}`}>{pct(r.byWindow?.[w]?.median)}</td>,
-                  <td key={`ww${w}-${i}`}>{pct(r.byWindow?.[w]?.worst)} ({r.byWindow?.[w]?.worstYear ?? "-"})</td>,
-                  <td key={`ws${w}-${i}`}>{r.byWindow?.[w]?.successRate?.toFixed(1) ?? "-"}%</td>,
-                  <td key={`wn${w}-${i}`}>{r.byWindow?.[w]?.samples || 0}</td>,
-                ])}
-                <td><strong>{r.minSuccessRate?.toFixed(1) ?? "-"}%</strong></td>
-              </tr>
-            ))}
-            {!rows.length && (
-              <tr>
-                <td colSpan={windows.length * 5 + 3} className="loadingBox">{t.noWindow}</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </>
-  );
-}
-
-function IntersectionTable({ rows, windows, lang }) {
-  const t = I18N[lang].season;
-  return (
-    <div className="tableWrap" style={{ maxHeight: "55vh" }}>
-      <table className="miniTable">
-        <thead>
-          <tr>
-            <th>{t.dayDate}</th>
-            {windows.flatMap((w) => [
-              <th key={`a${w}`}>{t.average} {w}a</th>,
-              <th key={`s${w}`}>{t.successRate} {w}a</th>,
-              <th key={`n${w}`}>{t.count} {w}a</th>,
-            ])}
-            <th>{t.minSuccessCol}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.dateKey}>
-              <td className="ticker nowrap">{formatDateKey(r.dateKey)}</td>
-              {windows.flatMap((w) => [
-                <td key={`a${w}-${r.dateKey}`} className={cls(r.byWindow[w]?.avg)}>{pct(r.byWindow[w]?.avg)}</td>,
-                <td key={`s${w}-${r.dateKey}`}>{r.byWindow[w]?.successRate?.toFixed(1) ?? "-"}%</td>,
-                <td key={`n${w}-${r.dateKey}`}>{r.byWindow[w]?.samples || 0}</td>,
-              ])}
-              <td><strong>{r.minSuccessRate?.toFixed(1) ?? "-"}%</strong></td>
-            </tr>
-          ))}
-          {!rows.length && (
-            <tr>
-              <td colSpan={windows.length * 3 + 2} className="loadingBox">{t.noDay}</td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function DailyTables({ data, windows, lang }) {
-  const [window, setWindow] = useState(Math.max(...windows));
-  const t = I18N[lang].season;
-  const rows = Object.entries(data.daily?.[window] || {}).sort((a, b) => a[0].localeCompare(b[0]));
-
-  return (
-    <>
-      <div className="actions">
-        {windows.map((w) => (
-          <button key={w} className={`tab ${window === w ? "active" : ""}`} onClick={() => setWindow(w)}>
-            {w} {t.yearsLabel}
-          </button>
-        ))}
-      </div>
-      <div className="tableWrap" style={{ maxHeight: "55vh" }}>
-        <table className="miniTable">
-          <thead>
-            <tr>
-              <th>{t.dayDate}</th>
-              <th>{t.average}</th>
-              <th>{t.median}</th>
-              <th>{t.successRate}</th>
-              <th>{t.samples}</th>
-              <th>{t.best}</th>
-              <th>{t.worst}</th>
-              <th>Bull {t.average}</th>
-              <th>Bull N</th>
-              <th>Bear {t.average}</th>
-              <th>Bear N</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(([key, s]) => (
-              <tr key={key}>
-                <td className="ticker">{formatDateKey(key)}</td>
-                <td className={cls(s.avg)}>{pct(s.avg)}</td>
-                <td className={cls(s.median)}>{pct(s.median)}</td>
-                <td>{s.successRate?.toFixed(1) ?? "-"}%</td>
-                <td>{s.samples}</td>
-                <td className={cls(s.best)}>{pct(s.best)}</td>
-                <td className={cls(s.worst)}>{pct(s.worst)}</td>
-                <td className={cls(s.bull?.avg)}>{pct(s.bull?.avg)}</td>
-                <td>{s.bull?.samples ?? 0}</td>
-                <td className={cls(s.bear?.avg)}>{pct(s.bear?.avg)}</td>
-                <td>{s.bear?.samples ?? 0}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </>
-  );
-}
-
-function MonthlyTables({ data, windows, lang }) {
-  const t = I18N[lang].season;
-  return (
-    <div className="grid2">
-      {windows.map((w) => (
-        <div key={w}>
-          <h3>{w} {t.yearsLabel}</h3>
-          <div className="tableWrap" style={{ maxHeight: "52vh" }}>
-            <table className="miniTable">
-              <thead>
-                <tr>
-                  <th>{t.month}</th>
-                  <th>{t.average}</th>
-                  <th>{t.median}</th>
-                  <th>{t.worst}</th>
-                  <th>{t.successRate}</th>
-                  <th>{t.count}</th>
-                  <th>Bull {t.average}</th>
-                  <th>Bull N</th>
-                  <th>Bear {t.average}</th>
-                  <th>Bear N</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(data.monthly?.[w] || []).map((m) => (
-                  <tr key={m.month}>
-                    <td>{t.months[m.month - 1]}</td>
-                    <td className={cls(m.avg)}>{pct(m.avg)}</td>
-                    <td>{pct(m.median)}</td>
-                    <td>{pct(m.worst)} ({m.worstYear ?? "-"})</td>
-                    <td>{m.successRate?.toFixed(1) ?? "-"}%</td>
-                    <td>{m.samples}</td>
-                    <td className={cls(m.bull?.avg)}>{pct(m.bull?.avg)}</td>
-                    <td>{m.bull?.samples ?? 0}</td>
-                    <td className={cls(m.bear?.avg)}>{pct(m.bear?.avg)}</td>
-                    <td>{m.bear?.samples ?? 0}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ))}
     </div>
   );
 }

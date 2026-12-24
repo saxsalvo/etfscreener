@@ -6,11 +6,11 @@ The application is for education and personal research. It is not investment adv
 
 ## Main features
 
-- Screens a curated ETF universe by ticker, name, category, AUM, TER, seasonal success rate, and per-column numeric or categorical filters.
+- Screens a curated ETF universe by ticker, name, category, AUM, TER, and per-column numeric or categorical filters.
 - Sorts all available columns and lets users choose the visible table columns.
 - Saves the watchlist and personal notes locally, with CSV/JSON import and export; the investment profile uses a technical browser cookie.
 - Opens TradingView charts using exchange-aware links for supported Yahoo ticker suffixes.
-- Provides a future-seasonality page for active or upcoming favorable seasonal windows.
+- Provides a separate seasonality lab for future windows, exact periods and historical market regimes.
 - Shows a plain-language market overview, optional watchlist alerts, and educational portfolio examples.
 - Provides a simple/quant column view, explainable indicators, historical comparison, PAC projection, and contribution-based rebalancing.
 
@@ -18,9 +18,9 @@ The application is for education and personal research. It is not investment adv
 
 Market calculations use Yahoo Finance close when available, falling back to adjusted close. Returns and comparisons therefore do not necessarily include dividends and can differ from total-return charts.
 
-The simple view includes available TER, listing currency, 52-week drawdown, seasonal window and a concise technical context. Replication method, distribution policy, hedging and ETN classifications are not available in the existing feed. The known-leveraged exclusion uses catalog categories only and can miss instruments. Example filter presets are transparent screening criteria, not personalized recommendations.
+The simple view includes available TER, listing currency, 52-week drawdown and a concise technical context. Seasonality is available on its dedicated page. Replication method, distribution policy, hedging and ETN classifications are not available in the existing feed. The known-leveraged exclusion uses catalog categories only and can miss instruments. Example filter presets are transparent screening criteria, not personalized recommendations.
 
-The table renders 50 results per page by default to keep interactions responsive; page size can be changed or set to all. Filters, sorting and seasonal scans still operate on the full matching set, not just the current page.
+The table renders 50 results per page by default to keep interactions responsive; page size can be changed or set to all. Filters and sorting operate on the full matching set, not just the current page. The filtered set can be passed to the seasonality page.
 
 ### Short and medium term
 
@@ -70,7 +70,7 @@ The normalized status score maps to Strong Buy at $\ge 75$, Buy at $\ge 55$, Hol
 
 Use the star beside a ticker to add or remove it from the watchlist. The `Solo watchlist` control in the filters panel shows only saved ETFs. The watchlist is saved in browser local storage, migrating the previous `etf_watchlist` cookie on first use. Notes are also local. CSV/JSON import merges catalog tickers and replaces notes for imported tickers; exports contain the notes, so handle them as personal files.
 
-The data-status panel shows request times, failed tickers, and the latest session and retrieval time when available. A failed request does not prove a delisting. Watchlist seasonality is calculated on request; the existing engine reports active favorable windows only, not upcoming or unfavorable windows.
+The data-status panel shows request times, failed tickers, and the latest session and retrieval time when available. A failed request does not prove a delisting. The seasonality page can analyze the local watchlist on request.
 
 ## Portfolio tools
 
@@ -95,14 +95,13 @@ It shows:
 
 ## Seasonality and Bull/Bear context
 
-The seasonal engine examines daily and monthly ETF returns across 10, 15, and 20 years where available. It identifies favorable windows containing the current date using positive average return and a configurable minimum success rate. Tables show median, worst observation and year, positive rate and sample count. Windows are selected from the same historical data, so results can be overstated and are not forecasts.
+Open **Future seasonality** or click a ticker. Analyze the watchlist, selected catalog tickers, the complete catalog, or the full filtered screener selection. An exact analysis evaluates the chosen future dates; search considers windows wholly inside a 5–93 day range, with durations from 5 to 60 calendar days in 5-day steps. Search returns at most the five highest-scoring windows per ticker and can be ordered by start date or score. Catalog scans issue many Yahoo requests, with three browser workers; progress, failures, benchmark errors and cancellation are visible. Cancellation stops scheduling, but already-started server requests may finish.
 
-Historical daily and monthly samples are additionally classified with SPY:
+The lab compares 10, 15, 20 and 30 historical start years, using only windows completed before the current UTC day. Entry is the first available session on or after the target start; exit is the last on or before the target end. Either may be at most seven calendar days from its target. Cross-year windows are supported; February 29 samples are skipped for non-leap years. Historical coverage is configurable (default 80%, minimum 50%) and a selected regime also needs at least five samples. Insufficient periods are marked, never extrapolated. The score is the minimum win rate among sufficient horizons only, so scores from instruments with different histories are not directly comparable. Search also applies the selected minimum score (default 60%); exact analysis displays insufficient periods instead of filtering them out.
 
-- `Bull`: SPY close is at or above its SMA200 on that sample date.
-- `Bear`: SPY close is below its SMA200 on that sample date.
+For each historical window, SPY on the ETF entry date (or the latest preceding SPY session within seven days) defines `Bull` when close is at or above its 200-session SMA, and `Bear` otherwise. This is not a classification of the entire calendar year. Benchmark data or the first 200 sessions may be missing; such samples have an unknown regime and are excluded from bull/bear filters, but remain in all-regime results. Statistics include actual sample counts, median, mean, worst result and year-by-year returns; the year-by-year table and chart include all regimes, even when a regime is selected. Daily/monthly analysis, shared days and active windows remain accessible from the result detail and use the separate legacy engine's 10/15/20-year calculations.
 
-The seasonality dialog displays the current SPY regime and Bull/Bear averages and sample counts. These classifications provide context for the market environment; they do not predict outcomes and are not universal across every asset class.
+Prices use Yahoo Finance close when available, otherwise adjusted close, and therefore are not necessarily total returns and may be affected by corporate actions, currency and data quality. The available history and fetch time are shown; many funds lack 30 years of data, and no older history is inferred. The dates and classifications use UTC calendar days. Window selection and scoring use the same historical observations, so multiple testing and overlapping periods can substantially overstate results; patterns are neither forecasts nor investment advice.
 
 ## Project structure
 
@@ -112,6 +111,7 @@ The seasonality dialog displays the current SPY regime and Bull/Bear averages an
 - `app/watchlist-manager.js`: local notes and watchlist import/export.
 - `app/api/etfs/route.js`: Yahoo data aggregation, return, trend, score, risk, and long-term metric payload.
 - `app/api/seasonality/route.js`: seasonality endpoint and SPY benchmark retrieval.
+- `app/api/seasonality-research/route.js`: future-window analysis using Yahoo prices and a cached SPY benchmark.
 - `app/api/history/route.js`: cached price history for comparisons.
 - `app/future-seasonality/page.js`: future seasonality view.
 - `lib/etfs.js`: categorized ETF ticker catalog, including additional liquid global tickers.
@@ -119,6 +119,7 @@ The seasonality dialog displays the current SPY regime and Bull/Bear averages an
 - `lib/technical-metrics.js`: SMA200 distance, ATH drawdown, range position, and SMA cross calculations.
 - `lib/investment-status.js`: profile-based status engine.
 - `lib/seasonality.js`: seasonal statistics and Bull/Bear sample separation.
+- `lib/seasonality-research.js`: future-window backtesting, coverage and entry-date regime calculations.
 - `lib/visible-columns.js`: visible-column preference migration.
 
 ## Setup

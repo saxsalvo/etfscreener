@@ -15,14 +15,14 @@ export async function GET(request) {
   const requested = String(searchParams.get("windows") || "10,15,20")
     .split(",")
     .map(Number)
-    .filter((n) => [5, 10, 15, 20].includes(n));
+    .filter((n) => [5, 10, 15, 20, 30].includes(n));
   const windows = requested.length ? [...new Set(requested)].sort((a, b) => a - b) : [10, 15, 20];
 
   if (!ALL_FAMOUS_ETF_TICKERS.includes(ticker)) {
     return NextResponse.json({ error: "Ticker non presente nella lista" }, { status: 400 });
   }
 
-  const key = `season:v4:${ticker}:${windows.join("-")}`;
+  const key = `season:v5:${ticker}:${windows.join("-")}`;
   const cached = cacheGet(key, CACHE_MS);
   if (cached) return NextResponse.json(cached);
 
@@ -35,13 +35,14 @@ export async function GET(request) {
     const [chart, quote, benchmarkChart] = await Promise.all([
       withTimeout(yahooFinance.chart(ticker, { period1, interval: "1d", return: "array" }, NO_VALIDATE), 25000, "storico " + ticker),
       withTimeout(yahooFinance.quote(ticker, {}, NO_VALIDATE), 12000, "quote " + ticker).catch(() => null),
-      withTimeout(yahooFinance.chart("SPY", { period1: benchmarkPeriod, interval: "1d", return: "array" }, NO_VALIDATE), 25000, "storico SPY").catch(() => null),
+      withTimeout(yahooFinance.chart("SPY", { period1: benchmarkPeriod, interval: "1d", return: "array" }, NO_VALIDATE), 25000, "storico SPY").catch((error) => ({ error: error?.message || String(error) })),
     ]);
 
     const seasonality = buildSeasonality(chart?.quotes || [], windows, benchmarkChart?.quotes || []);
     const payload = {
       ticker,
       name: quote?.longName || quote?.shortName || ticker,
+      benchmarkError: benchmarkChart?.error || (!benchmarkChart?.quotes?.length ? "Storico SPY vuoto" : null),
       ...seasonality,
     };
     cacheSet(key, payload);

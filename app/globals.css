@@ -1724,3 +1724,123 @@ select {
     min-width: 72px;
   }
 }
+
+.seasonResearchForm {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  align-items: end;
+  gap: 12px;
+  margin: 20px 0 12px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.seasonResearchForm label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.seasonResearchForm input,
+.seasonResearchForm select,
+.seasonResultsHead select {
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel);
+}
+
+.seasonResearchNotice {
+  padding: 12px;
+  border-left: 3px solid var(--warning);
+  color: var(--text);
+  background: var(--panel-2);
+  line-height: 1.5;
+}
+
+.seasonResultsHead,
+.seasonResultTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.seasonResult {
+  margin: 12px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.seasonPeriodGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.seasonPeriodGrid > div {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.seasonPeriodGrid small {
+  color: var(--muted);
+}
+
+.seasonResult details > summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.seasonResult .tableWrap {
+  margin: 12px 0;
+}
+
+.seasonYearChart {
+  display: grid;
+  gap: 5px;
+  max-width: 650px;
+  margin: 12px 0;
+}
+
+.seasonYearRow {
+  display: grid;
+  grid-template-columns: 3.5em minmax(0, 1fr) 5em;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.seasonYearTrack {
+  position: relative;
+  height: 14px;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  background: linear-gradient(to right, transparent 49.8%, var(--border) 49.8%, var(--border) 50.2%, transparent 50.2%);
+}
+
+.seasonYearTrack span {
+  position: absolute;
+  height: 100%;
+}
+
+.seasonYearPositive {
+  background: var(--positive);
+}
+
+.seasonYearNegative {
+  background: var(--negative);
+}
