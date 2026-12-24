@@ -1,10 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { cloneElement, Fragment, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { mergeVisibleColumns } from "../lib/visible-columns.js";
 import { computeProfileStatus, CUSTOM_METRICS, normalizeProfile, PROFILE_METRICS } from "../lib/investment-status.js";
+import { screeningInsights, isKnownLeveraged } from "../lib/screening-insights.js";
+import MarketOverview from "./market-overview.js";
+import PortfolioTools from "./portfolio-tools.js";
+import WatchlistManager from "./watchlist-manager.js";
 
 const PAGE_SIZE = 25;
 const CAPITAL_FLOW_LIMIT = 10;
@@ -18,6 +22,7 @@ const COOKIE_VISIBLE_COLUMNS = "visible_etf_columns";
 const COOKIE_SORT = "etf_sort";
 const COOKIE_CONSENT_KEY = "cookie_consent_choice";
 const COOKIE_WATCHLIST = "etf_watchlist";
+const WATCHLIST_STORAGE_KEY = "etf_watchlist_v1";
 const COOKIE_INVESTMENT_PROFILE = "etf_investment_profile";
 const COOKIE_TOUR_COMPLETED = "etf_tour_completed";
 const COOKIE_COLUMN_FILTERS = "etf_column_filters";
@@ -27,6 +32,9 @@ const ALL_COLUMN_KEYS = [
   "ticker",
   "name",
   "category",
+  "insights",
+  "ter",
+  "currency",
   "status",
   "score",
   "price",
@@ -61,20 +69,13 @@ const DEFAULT_VISIBLE_COLUMNS = [
   "ticker",
   "name",
   "category",
-  "trend",
-  "status",
+  "insights",
+  "ter",
+  "currency",
+  "maxDrawdown52w",
+  "seasonality",
   "score",
   "price",
-  "dailyReturn",
-  "threeDayReturn",
-  "weekReturn",
-  "rsi14",
-  "positive20",
-  "streak",
-  "distanceSma20",
-  "rvol",
-  "volatility20d",
-  "seasonality",
   "borsa",
 ];
 
@@ -82,6 +83,9 @@ const COLUMN_WIDTHS = {
   ticker: "108px",
   name: "250px",
   category: "160px",
+  insights: "300px",
+  ter: "90px",
+  currency: "90px",
   trend: "82px",
   status: "128px",
   score: "66px",
@@ -157,7 +161,7 @@ const I18N = {
     filterSearchPlaceholder: "Cerca valore...",
     filterNoOptions: "Nessun valore",
     refreshQuotes: "Aggiorna quotazioni",
-    capitalFlows: "Flussi di capitale",
+    capitalFlows: "Forza relativa",
     simulations: "Simulazioni",
     buy: "Buy",
     buyTitle: "Aggiungi simulazione",
@@ -179,14 +183,14 @@ const I18N = {
     scrollHint: "Suggerimento: scorri orizzontalmente per vedere tutte le colonne.",
     statusLoading: "caricamento in corso...",
     statusSeasonality: (done, total) => `stagionalità ${done}/${total}`,
-    statusLoaded: (loaded, total, shown) => `Caricati ${loaded}/${total || "..."} ETF · mostrati ${shown}`,
+    statusLoaded: (loaded, total, shown) => `Caricati ${loaded}/${total || "..."} ETF · risultati ${shown}`,
     statusError: "Errore",
     noResults: "Nessun ETF con i filtri correnti.",
     modalClose: "Chiudi",
-    flowTitle: "Flussi di capitale",
-    flowHint: "Vista sintetica di dove si sta concentrando la forza del mercato: entrate negli asset piu forti e uscite da quelli piu deboli.",
-    flowIn: "Entrate / forza",
-    flowOut: "Uscite / debolezza",
+    flowTitle: "Forza relativa",
+    flowHint: "Classifiche basate sui rendimenti: non misurano entrate o uscite di capitale.",
+    flowIn: "Rendimenti maggiori",
+    flowOut: "Rendimenti minori",
     noData: "Nessun dato disponibile.",
     aligned: "Allineata",
     watch: "Attenzione",
@@ -207,7 +211,7 @@ const I18N = {
           items: [
             "Il backend scarica quotazioni e storico dai provider, poi calcola indicatori come RSI, trend, drawdown e rendimenti multi-orizzonte.",
             "La tabella principale mostra ogni ETF come una riga comparabile, ordinabile e filtrabile.",
-            "I pulsanti azione aprono modali di approfondimento (flussi e stagionalità) e la pagina dedicata alle stagionalità future.",
+            "I pulsanti azione aprono modali di approfondimento (forza relativa e stagionalità) e la pagina dedicata alle stagionalità future.",
           ],
         },
         {
@@ -227,7 +231,7 @@ const I18N = {
           items: [
             "Azzera filtri: resetta tutti i criteri di ricerca.",
             "Aggiorna quotazioni: forza un refresh dati lato server.",
-            "Flussi di capitale: mostra top ETF in entrata/uscita in base alla performance mensile.",
+            "Forza relativa: confronta i rendimenti degli ETF nel periodo selezionato, senza misurare flussi di capitale.",
             "stagionalità future: apre la pagina secondaria con focus su finestre stagionali favorevoli future o attive.",
             "Analizza stagionalità ETF filtrati: pre-carica in cache i dettagli stagionali degli ETF attualmente visibili.",
           ],
@@ -266,7 +270,7 @@ const I18N = {
             "1D: formula R_1D% = ((Close_t / Close_{t-1}) - 1) * 100. Esempio: 102 vs 100 => +2.00%. Utile per catturare shock giornalieri, ma da leggere con RVOL per evitare falsi segnali.",
             "3D: formula R_3D% = ((Close_t / Close_{t-3}) - 1) * 100. Esempio: 103.5 vs 100 => +3.50%. Riduce il rumore di una singola candela.",
             "1W: formula R_1W% = ((Close_t / Close_{t-5}) - 1) * 100. Esempio: 106 vs 100 => +6.00%. Se accompagnato da vol stabile, il segnale e generalmente piu sano.",
-            "1M: formula R_1M% = ((Close_t / Close_{t-21}) - 1) * 100 circa. Esempio: 109 vs 100 => +9.00%. Questa metrica alimenta direttamente la classifica Flussi di capitale.",
+            "1M: rendimento rispetto a circa un mese di calendario prima. Esempio: 109 vs 100 => +9.00%. Questa metrica puo alimentare la classifica di forza relativa.",
             "1Y: formula R_1Y% = ((Close_t / Close_{t-252}) - 1) * 100 circa. Esempio: 128 vs 100 => +28%. Mostra la qualita del trend annuale oltre il rumore tattico.",
             "3Y: formula R_3Y% = ((Close_t / Close_{t-756}) - 1) * 100 circa. Esempio: 160 vs 100 => +60% cumulato. Aiuta a distinguere forza strutturale da fasi brevi favorevoli.",
             "5Y: formula R_5Y% = ((Close_t / Close_{t-1260}) - 1) * 100 circa. Esempio: 210 vs 100 => +110% cumulato. Utile per confrontare resilienza in cicli di mercato completi.",
@@ -286,11 +290,11 @@ const I18N = {
           ],
         },
         {
-          title: "Flussi di capitale",
+          title: "Forza relativa",
           items: [
             "Il pannello mostra una proxy di rotazione, non flussi netti certificati: Yahoo Finance non fornisce trasferimenti reali tra ETF.",
-            "Entrate/Forza e Uscite/Debolezza riportano rendimento, RVOL e date della finestra di circa un mese; le Rotazioni candidate sono confronti, non operazioni osservate.",
-            "Asset piu richiesti classifica le categorie per rendimento medio 1M, RVOL medio, score medio e numero di ETF, per stimare dove si concentra l'attenzione relativa.",
+            "Le classifiche confrontano i rendimenti nel periodo selezionato e riportano anche RVOL e score; non indicano trasferimenti osservati.",
+            "La forza media delle categorie e una media dei rendimenti degli ETF disponibili, non una misura dei flussi di capitale.",
           ],
         },
         {
@@ -326,6 +330,9 @@ const I18N = {
       ticker: "Ticker",
       name: "Nome ETF",
       category: "Categoria",
+      insights: "Contesto",
+      ter: "TER %",
+      currency: "Valuta",
       trend: "Trend",
       status: "Status",
       rsi14: "RSI 14",
@@ -554,7 +561,7 @@ const I18N = {
       },
       monthReturn: {
         formula: "((Close_oggi / Close_di circa 21 sedute fa) - 1) * 100.",
-        purpose: "Alimenta anche la classifica dei Flussi di capitale: un rendimento mensile alto o basso e usato come proxy di forza o debolezza relativa.",
+        purpose: "Alimenta anche la classifica di forza relativa; un rendimento alto o basso non dimostra un flusso di capitale.",
         example: "109 vs 100 => +9.00% nell'ultimo mese.",
       },
       year1Return: {
@@ -670,7 +677,7 @@ const I18N = {
     filterSearchPlaceholder: "Search value...",
     filterNoOptions: "No values",
     refreshQuotes: "Refresh quotes",
-    capitalFlows: "Capital flows",
+    capitalFlows: "Relative strength",
     simulations: "Simulations",
     buy: "Buy",
     buyTitle: "Add simulation",
@@ -692,14 +699,14 @@ const I18N = {
     scrollHint: "Tip: scroll horizontally to view all columns.",
     statusLoading: "loading in progress...",
     statusSeasonality: (done, total) => `seasonality ${done}/${total}`,
-    statusLoaded: (loaded, total, shown) => `Loaded ${loaded}/${total || "..."} ETFs · showing ${shown}`,
+    statusLoaded: (loaded, total, shown) => `Loaded ${loaded}/${total || "..."} ETFs · ${shown} results`,
     statusError: "Error",
     noResults: "No ETFs match the active filters.",
     modalClose: "Close",
-    flowTitle: "Capital flows",
-    flowHint: "Quick view of where market strength is concentrating: inflows in stronger assets and outflows in weaker ones.",
-    flowIn: "Inflows / strength",
-    flowOut: "Outflows / weakness",
+    flowTitle: "Relative strength",
+    flowHint: "Rankings based on returns do not measure capital inflows or outflows.",
+    flowIn: "Highest returns",
+    flowOut: "Lowest returns",
     noData: "No data available.",
     aligned: "Aligned",
     watch: "Watch",
@@ -720,7 +727,7 @@ const I18N = {
           items: [
             "The backend fetches quote/history data and computes indicators such as RSI, trend structure, drawdown, and multi-horizon returns.",
             "The main table displays each ETF as a comparable row that you can sort and filter.",
-            "Action buttons open deeper views (capital flows and seasonality) plus a dedicated future-seasonality page.",
+            "Action buttons open deeper views (relative strength and seasonality) plus a dedicated future-seasonality page.",
           ],
         },
         {
@@ -740,7 +747,7 @@ const I18N = {
           items: [
             "Reset filters: clears all active filter criteria.",
             "Refresh quotes: forces a server-side market data refresh.",
-            "Capital flows: opens the top inflow/outflow ETF view based on monthly performance.",
+            "Relative strength: compares ETF returns over the selected period, without measuring capital flows.",
             "Future seasonality: opens the secondary page focused on active/upcoming favorable windows.",
             "Analyze filtered ETF seasonality: preloads seasonality details for the currently visible ETF set.",
           ],
@@ -778,7 +785,7 @@ const I18N = {
             "1D return: formula R_1D% = ((Close_t / Close_{t-1}) - 1) * 100. Example: 102 vs 100 => +2.00%. Best interpreted with RVOL to avoid overreacting to thin-volume moves.",
             "3D return: formula R_3D% = ((Close_t / Close_{t-3}) - 1) * 100. Example: 103.5 vs 100 => +3.50%. It reduces one-day noise and validates follow-through.",
             "1W return: formula R_1W% = ((Close_t / Close_{t-5}) - 1) * 100. Example: 106 vs 100 => +6.00%. The same gain with lower volatility is usually higher quality.",
-            "1M return: formula R_1M% = ((Close_t / Close_{t-21}) - 1) * 100 approx. Example: 109 vs 100 => +9.00%. This metric directly feeds the Capital Flows ranking.",
+            "1M return: return since approximately one calendar month earlier. Example: 109 vs 100 => +9.00%. This metric can feed the relative strength ranking.",
             "1Y return: formula R_1Y% = ((Close_t / Close_{t-252}) - 1) * 100 approx. Example: 128 vs 100 => +28%. Useful to assess annual trend quality beyond tactical noise.",
             "3Y return: formula R_3Y% = ((Close_t / Close_{t-756}) - 1) * 100 approx. Example: 160 vs 100 => +60% cumulative. Helps separate structural winners from short-lived moves.",
             "5Y return: formula R_5Y% = ((Close_t / Close_{t-1260}) - 1) * 100 approx. Example: 210 vs 100 => +110% cumulative. Good for comparing resilience across full cycles.",
@@ -798,11 +805,11 @@ const I18N = {
           ],
         },
         {
-          title: "Capital flows view",
+          title: "Relative strength view",
           items: [
-            "Inflows/Strength lists the top monthly performers (relative inflow proxy).",
-            "Outflows/Weakness lists the weakest monthly performers (outflow or defensive rotation proxy).",
-            "Use this panel as a fast pulse-check of where market attention and liquidity are rotating.",
+            "The rankings compare returns over the selected period, alongside relative volume and score.",
+            "Average category strength is an average of available ETF returns, not a measure of capital flows.",
+            "Returns and trading volume do not reveal actual transfers into or out of funds.",
           ],
         },
         {
@@ -838,6 +845,9 @@ const I18N = {
       ticker: "Ticker",
       name: "ETF name",
       category: "Category",
+      insights: "Context",
+      ter: "TER %",
+      currency: "Currency",
       trend: "Trend",
       status: "Status",
       rsi14: "RSI 14",
@@ -1065,7 +1075,7 @@ const I18N = {
       },
       monthReturn: {
         formula: "((Today's Close / Close about 21 sessions ago) - 1) * 100.",
-        purpose: "Also feeds the Capital Flows ranking: a high or low monthly return is used as a proxy for relative strength or weakness.",
+        purpose: "Also feeds the relative strength ranking; a high or low return does not demonstrate a capital flow.",
         example: "109 vs 100 => +9.00% over the last month.",
       },
       year1Return: {
@@ -1192,6 +1202,7 @@ function localizedTrendLabel(value, t) {
 }
 
 const NUMERIC_COLUMN_KEYS = new Set([
+  "ter",
   "score",
   "price",
   "dailyReturn",
@@ -1227,6 +1238,7 @@ function getColumnFilterValues(key, row, t, seasonCache, minSuccess) {
   if (key === "ticker") return [row.ticker];
   if (key === "name") return [row.name || row.ticker];
   if (key === "category") return row.categories && row.categories.length ? row.categories : ["-"];
+  if (key === "currency") return [row.currency || "-"];
   if (key === "trend") return [localizedTrendLabel(row.trend, t)];
   if (key === "status") return [t.statusLabels[row.status] || row.status || "-"];
   if (key === "borsa") return [row.exchange || "-"];
@@ -1321,12 +1333,15 @@ export default function Home() {
   const [loaded, setLoaded] = useState(0);
   const [error, setError] = useState("");
   const [sort, setSort] = useState({ key: "score", dir: -1 });
+  const [tablePage, setTablePage] = useState(1);
+  const [tablePageSize, setTablePageSize] = useState(50);
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_VISIBLE_COLUMNS);
   const [columnPickerOpen, setColumnPickerOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [search, setSearch] = useState("");
   const [only, setOnly] = useState("");
   const [excluded, setExcluded] = useState([]);
+  const [excludeLeveraged, setExcludeLeveraged] = useState(false);
   const [minAum, setMinAum] = useState("");
   const [maxTer, setMaxTer] = useState("");
   const [missing, setMissing] = useState("include");
@@ -1334,11 +1349,15 @@ export default function Home() {
   const [modal, setModal] = useState(null);
   const [modalLoading, setModalLoading] = useState(false);
   const [scanProgress, setScanProgress] = useState(null);
+  const [watchSeasonScan, setWatchSeasonScan] = useState(null);
+  const [lastBatchAt, setLastBatchAt] = useState(null);
   const [minSuccess, setMinSuccess] = useState(60);
   const [flowOpen, setFlowOpen] = useState(false);
   const [flowPeriod, setFlowPeriod] = useState("monthReturn");
   const [openHeaderKey, setOpenHeaderKey] = useState(null);
   const [columnFilters, setColumnFilters] = useState({});
+  const deferredSearch = useDeferredValue(search);
+  const deferredColumnFilters = useDeferredValue(columnFilters);
   const [openFilterKey, setOpenFilterKey] = useState(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const [cookieConsent, setCookieConsent] = useState(null);
@@ -1346,11 +1365,14 @@ export default function Home() {
   const [analysisModal, setAnalysisModal] = useState(null);
   const [tourStep, setTourStep] = useState(null);
   const [watchlist, setWatchlist] = useState([]);
+  const [watchlistStorageError, setWatchlistStorageError] = useState("");
+  const [watchlistStorageReady, setWatchlistStorageReady] = useState(false);
   const [watchlistOnly, setWatchlistOnly] = useState(false);
   const [profile, setProfile] = useState({ mode: "long", selectedMetrics: PROFILE_METRICS.long });
   const [profileOpen, setProfileOpen] = useState(false);
   const [simulations, setSimulations] = useState([]);
   const [simulationsOpen, setSimulationsOpen] = useState(false);
+  const [portfolioToolsOpen, setPortfolioToolsOpen] = useState(false);
   const [purchaseDraft, setPurchaseDraft] = useState(null);
   const [guideView, setGuideView] = useState("guide");
   const [preferencesHydrated, setPreferencesHydrated] = useState(false);
@@ -1369,7 +1391,7 @@ export default function Home() {
 
     if (savedConsent === "accepted") {
       const savedColumns = readCookieJson(COOKIE_VISIBLE_COLUMNS);
-      const merged = mergeVisibleColumns(savedColumns, ALL_COLUMN_KEYS);
+      const merged = mergeVisibleColumns(savedColumns, [], ALL_COLUMN_KEYS);
       if (merged.length) setVisibleColumns(merged);
 
       const savedSort = readCookieJson(COOKIE_SORT);
@@ -1383,8 +1405,15 @@ export default function Home() {
       }
     }
 
-    const savedWatchlist = readCookieJson(COOKIE_WATCHLIST);
-    if (Array.isArray(savedWatchlist)) setWatchlist([...new Set(savedWatchlist.filter((ticker) => typeof ticker === "string"))]);
+    try {
+      const savedLocalWatchlist = localStorage.getItem(WATCHLIST_STORAGE_KEY);
+      const savedWatchlist = savedLocalWatchlist == null ? readCookieJson(COOKIE_WATCHLIST) : JSON.parse(savedLocalWatchlist);
+      if (savedWatchlist != null && (!Array.isArray(savedWatchlist) || savedWatchlist.some((ticker) => typeof ticker !== "string"))) throw new Error("Invalid watchlist");
+      if (savedWatchlist) setWatchlist([...new Set(savedWatchlist)]);
+      setWatchlistStorageReady(true);
+    } catch {
+      setWatchlistStorageError("read");
+    }
     setProfile(normalizeProfile(readCookieJson(COOKIE_INVESTMENT_PROFILE)));
     setColumnFilters(normalizeColumnFilters(readCookieJson(COOKIE_COLUMN_FILTERS)));
     try {
@@ -1412,9 +1441,14 @@ export default function Home() {
   }, [sort, cookieConsent]);
 
   useEffect(() => {
-    if (!preferencesHydrated) return;
-    writeCookieJson(COOKIE_WATCHLIST, watchlist);
-  }, [watchlist, preferencesHydrated]);
+    if (!preferencesHydrated || !watchlistStorageReady) return;
+    try {
+      localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(watchlist));
+      setWatchlistStorageError("");
+    } catch {
+      setWatchlistStorageError("write");
+    }
+  }, [watchlist, preferencesHydrated, watchlistStorageReady]);
 
   useEffect(() => {
     if (!preferencesHydrated) return;
@@ -1456,6 +1490,7 @@ export default function Home() {
     setLoaded(0);
     setLoading(true);
     setError("");
+    setLastBatchAt(null);
 
     try {
       let page = 1;
@@ -1468,6 +1503,7 @@ export default function Home() {
         });
         if (!r.ok) throw new Error(`API ETF ${r.status}`);
         const out = await r.json();
+        setLastBatchAt(out.generatedAt || null);
         setTotal(out.total);
         acc = [...acc, ...out.data];
         setRows(acc);
@@ -1492,7 +1528,7 @@ export default function Home() {
   const columnOptionsMap = useMemo(() => {
     const ok = rows.filter((r) => r.ok);
     const map = {};
-    for (const key of ["ticker", "name", "category", "trend", "status", "borsa", "seasonality"]) {
+    for (const key of ["ticker", "name", "category", "currency", "trend", "status", "borsa", "seasonality"]) {
       const values = ok.flatMap((r) => getColumnFilterValues(key, r, t, seasonCache, minSuccess));
       map[key] = [...new Set(values)].sort((a, b) => String(a).localeCompare(String(b)));
     }
@@ -1500,7 +1536,7 @@ export default function Home() {
   }, [rows, t, seasonCache, minSuccess]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     const min = minAum === "" ? null : Number(minAum) * 1e6;
     const mt = maxTer === "" ? null : Number(maxTer);
     const ex = new Set(excluded);
@@ -1517,11 +1553,12 @@ export default function Home() {
       }
       if (only && !(x.categories || []).includes(only)) return false;
       if (watchlistOnly && !watchlist.includes(x.ticker)) return false;
+      if (excludeLeveraged && isKnownLeveraged(x)) return false;
       if ((x.categories || []).some((c) => ex.has(c))) return false;
       if (min != null && (x.netAssets == null ? missing !== "include" : x.netAssets < min)) return false;
       if (mt != null && (x.ter == null ? missing !== "include" : x.ter > mt)) return false;
       if (missing === "exclude" && (x.netAssets == null || x.ter == null)) return false;
-      for (const [key, value] of Object.entries(columnFilters)) {
+      for (const [key, value] of Object.entries(deferredColumnFilters)) {
         if (!columnPassesFilter(key, value, x, t, seasonCache, minSuccess)) return false;
       }
       return true;
@@ -1535,7 +1572,7 @@ export default function Home() {
         if (key === "seasonality") return String(row.score ?? "");
         return String(row[key] || "");
       };
-      if (["ticker", "name", "category", "trend", "borsa", "seasonality"].includes(key)) {
+      if (["ticker", "name", "category", "currency", "trend", "borsa", "seasonality"].includes(key)) {
         return stringValue(a).localeCompare(stringValue(b)) * dir;
       }
       const numericValue = (row) => (key === "status" ? row.statusPoints : row[key]);
@@ -1543,7 +1580,7 @@ export default function Home() {
     });
 
     return data;
-  }, [rows, search, only, excluded, minAum, maxTer, missing, sort, columnFilters, t, seasonCache, minSuccess, watchlistOnly, watchlist]);
+  }, [rows, deferredSearch, only, excluded, excludeLeveraged, minAum, maxTer, missing, sort, deferredColumnFilters, t, seasonCache, minSuccess, watchlistOnly, watchlist]);
 
   const capitalFlow = useMemo(() => {
     const availableRows = rows.filter((row) => row.ok);
@@ -1560,7 +1597,7 @@ export default function Home() {
     });
     const rankings = Object.fromEntries(FLOW_PERIODS.map(({ key }) => {
       const ranked = availableRows
-        .filter((row) => Number.isFinite(Number(row[key])))
+        .filter((row) => Number.isFinite(row[key]))
         .sort((a, b) => Number(b[key]) - Number(a[key]));
       return [key, {
         inflow: ranked.slice(0, CAPITAL_FLOW_LIMIT).map(makeItem),
@@ -1569,7 +1606,7 @@ export default function Home() {
     }));
 
     const categoryMap = new Map();
-    for (const row of availableRows.filter((item) => Number.isFinite(Number(item[flowPeriod])))) {
+    for (const row of availableRows.filter((item) => Number.isFinite(item[flowPeriod]))) {
       for (const category of row.categories || ["Altri"]) {
         const current = categoryMap.get(category) || [];
         current.push(row);
@@ -1581,7 +1618,7 @@ export default function Home() {
         category,
         count: items.length,
         value: items.reduce((sum, item) => sum + Number(item[flowPeriod] || 0), 0) / items.length,
-        rvol: items.filter((item) => Number.isFinite(Number(item.relativeVolume))).reduce((sum, item, _, valid) => sum + Number(item.relativeVolume), 0) / items.filter((item) => Number.isFinite(Number(item.relativeVolume))).length || null,
+        rvol: items.some((item) => Number.isFinite(item.relativeVolume)) ? items.filter((item) => Number.isFinite(item.relativeVolume)).reduce((sum, item) => sum + item.relativeVolume, 0) / items.filter((item) => Number.isFinite(item.relativeVolume)).length : null,
         score: items.reduce((sum, item) => sum + Number(item.score || 0), 0) / items.length,
       }))
       .sort((a, b) => b.value - a.value || b.score - a.score);
@@ -1591,6 +1628,16 @@ export default function Home() {
       categoryDemand: categoryDemand.slice(0, CAPITAL_FLOW_LIMIT),
     };
   }, [rows, flowPeriod]);
+
+  useEffect(() => {
+    setTablePage(1);
+  }, [filtered, tablePageSize]);
+
+  const pageCount = tablePageSize ? Math.max(1, Math.ceil(filtered.length / tablePageSize)) : 1;
+  const currentPage = Math.min(tablePage, pageCount);
+  const pageRows = useMemo(() => tablePageSize
+    ? filtered.slice((currentPage - 1) * tablePageSize, currentPage * tablePageSize)
+    : filtered, [filtered, currentPage, tablePageSize]);
 
   const visibleSet = useMemo(() => new Set(visibleColumns), [visibleColumns]);
   const orderedVisibleColumns = useMemo(
@@ -1602,7 +1649,7 @@ export default function Home() {
     setSort((s) => (
       s.key === key
         ? { key, dir: -s.dir }
-        : { key, dir: ["ticker", "name", "category", "trend", "borsa", "seasonality"].includes(key) ? 1 : -1 }
+        : { key, dir: ["ticker", "name", "category", "currency", "trend", "borsa", "seasonality"].includes(key) ? 1 : -1 }
     ));
   }
 
@@ -1666,10 +1713,29 @@ export default function Home() {
     setSearch("");
     setOnly("");
     setExcluded([]);
+    setExcludeLeveraged(false);
     setMinAum("");
     setMaxTer("");
     setMissing("include");
     setColumnFilters({});
+    setWatchlistOnly(false);
+  }
+
+  function applyScreeningPreset(value) {
+    clearFilters();
+    if (value === "pac") {
+      setMaxTer("0.25");
+      setMinAum("500");
+      setMissing("exclude");
+      setExcludeLeveraged(true);
+    } else if (value === "defensive") {
+      setColumnFilters({ volatility20d: { min: "", max: "15" } });
+      setExcludeLeveraged(true);
+    } else if (value === "tactical") {
+      setColumnFilters({ rsi14: { min: "", max: "30" } });
+    } else if (value === "dividend") {
+      setOnly("dividendValue");
+    }
   }
 
   async function getSeasonality(ticker, open = true) {
@@ -1711,6 +1777,20 @@ export default function Home() {
     await Promise.all(workers);
   }
 
+  async function scanWatchlist() {
+    const tickers = [...watchlist];
+    setWatchSeasonScan({ done: 0, total: tickers.length, failed: 0, running: true });
+    let cursor = 0;
+    await Promise.all(Array.from({ length: 2 }, async () => {
+      while (cursor < tickers.length) {
+        const ticker = tickers[cursor++];
+        const result = await getSeasonality(ticker, false);
+        setWatchSeasonScan((current) => ({ ...current, done: current.done + 1, failed: current.failed + (result ? 0 : 1) }));
+      }
+    }));
+    setWatchSeasonScan((current) => ({ ...current, running: false }));
+  }
+
   function renderCell(key, row, rowState) {
     const { trendLabel, rsi, score, seasonLabel, seasonTone, profileStatus } = rowState;
 
@@ -1750,6 +1830,18 @@ export default function Home() {
     }
     if (key === "name") return <td className="name">{row.name || "-"}</td>;
     if (key === "category") return <td className="categoryCell" title={(row.categories || []).join(", ")}>{(row.categories || []).join(", ") || "-"}</td>;
+    if (key === "ter") return <td>{row.ter == null ? "-" : `${fmt(row.ter)}%`}</td>;
+    if (key === "currency") return <td>{row.currency || "-"}</td>;
+    if (key === "insights") {
+      const signals = screeningInsights(row, lang);
+      const activeWindow = (seasonCache[row.ticker]?.seasonalWindows || []).find((window) => (window.minSuccessRate ?? 0) >= minSuccess);
+      return <td className="insightsCell">
+        <div>{lang === "it" ? "Ordine" : "Sorted by"}: {t.columns[sort.key] || sort.key}</div>
+        <div>Score {fmt(row.score, 0)} · SMA20 {pct(row.distanceSma20)} · RVOL {row.relativeVolume == null ? "-" : `${fmt(row.relativeVolume, 1)}x`}</div>
+        {activeWindow && <div>{lang === "it" ? "Finestra storica" : "Historical window"}: {formatDateKey(activeWindow.startKey)}–{formatDateKey(activeWindow.endKey)} ({fmt(activeWindow.minSuccessRate, 0)}%)</div>}
+        {signals.map((signal) => <details key={signal.label} className="insightBadge"><summary title={signal.reason}>{signal.label}</summary><span>{signal.reason}</span></details>)}
+      </td>;
+    }
     if (key === "trend") {
       return (
         <td className="col-trend" title={tooltip(t.tooltip.trend, t.tooltipBody.trend)}>
@@ -1822,6 +1914,29 @@ export default function Home() {
   }`;
   const selectedFlow = capitalFlow.rankings[flowPeriod] || { inflow: [], outflow: [] };
 
+  const tableBody = useMemo(() => (
+    <tbody>
+      {pageRows.map((x) => {
+        const season = seasonCache[x.ticker];
+        const activeWindow = (season?.seasonalWindows || []).find((w) => (w.minSuccessRate ?? 0) >= minSuccess) || null;
+        const trendLabel = localizedTrendLabel(x.trend || "-", t);
+        const rsi = x.rsi14 == null ? "-" : fmt(x.rsi14, 0);
+        const score = x.score ?? 0;
+        const seasonLabel = activeWindow ? (score >= 80 ? t.aligned : t.watch) : "-";
+        const seasonTone = !activeWindow ? "off" : score >= 80 ? "aligned" : "watch";
+        const rowState = { trendLabel, rsi, score, seasonLabel, seasonTone, profileStatus: computeProfileStatus(x, profile) };
+        return (
+          <tr key={x.ticker}>
+            {orderedVisibleColumns.map((key) => <Fragment key={`${x.ticker}-${key}`}>{renderCell(key, x, rowState)}</Fragment>)}
+          </tr>
+        );
+      })}
+      {!filtered.length && !loading && (
+        <tr><td colSpan={Math.max(orderedVisibleColumns.length, 1)} className="loadingBox">{t.noResults}</td></tr>
+      )}
+    </tbody>
+  ), [pageRows, filtered.length, orderedVisibleColumns, seasonCache, minSuccess, t, profile, watchlist, loading]);
+
   return (
     <main className="page">
       <header className="topBar">
@@ -1872,6 +1987,8 @@ export default function Home() {
           </a>
         </div>
       </header>
+
+      <MarketOverview rows={rows} watchlist={watchlist} loading={loading} error={error} lang={lang} />
 
       {filtersOpen && <div className="filters" data-tour="filters">
         <Field label={t.searchLabel}>
@@ -1924,15 +2041,30 @@ export default function Home() {
         <Field label="Filtri colonne">
           <button className="button" onClick={() => { setColumnFilters({}); setOpenFilterKey(null); }}>Azzera filtri colonne</button>
         </Field>
+        <Field label={lang === "it" ? "Strumenti complessi" : "Complex instruments"}>
+          <label><input type="checkbox" checked={excludeLeveraged} onChange={(event) => setExcludeLeveraged(event.target.checked)} /> {lang === "it" ? "Escludi leva/inversi noti" : "Exclude known leveraged/inverse"}</label>
+        </Field>
+        <Field label={lang === "it" ? "Esempi di filtri (non consigli)" : "Example filters (not advice)"}>
+          <select value="" onChange={(event) => applyScreeningPreset(event.target.value)}>
+            <option value="">{lang === "it" ? "Scegli un esempio" : "Choose an example"}</option>
+            <option value="pac">{lang === "it" ? "PAC: TER ≤0,25%, AUM ≥500M" : "Savings: TER ≤0.25%, AUM ≥500M"}</option>
+            <option value="defensive">{lang === "it" ? "Volatilità 20G ≤15%" : "20D volatility ≤15%"}</option>
+            <option value="dividend">{lang === "it" ? "Categoria dividendi/value" : "Dividend/value category"}</option>
+            <option value="tactical">RSI ≤30</option>
+          </select>
+        </Field>
       </div>}
 
       <div className="actions" data-tour="actions">
+        <button className="button" onClick={applyEssentialColumns}>{lang === "it" ? "Vista semplice" : "Simple view"}</button>
+        <button className="button" onClick={applyAllColumns}>{lang === "it" ? "Vista quant" : "Quant view"}</button>
         <button className="button primary" onClick={() => setColumnPickerOpen(true)}>{t.selectColumnsButton}</button>
         <button className="button" onClick={() => setFiltersOpen((v) => !v)}>{filtersOpen ? t.hideFilters : t.showFilters}</button>
         <button className="button" onClick={clearFilters}>{t.resetFilters}</button>
         <button className="button" onClick={() => loadAll(true)}>{t.refreshQuotes}</button>
         <button className="button primary" onClick={() => setFlowOpen(true)}>{t.capitalFlows}</button>
         <button className="button primary" onClick={() => setSimulationsOpen(true)}>{t.simulations} ({simulations.length})</button>
+        <button className="button" onClick={() => setPortfolioToolsOpen(true)}>{lang === "it" ? "Confronto e PAC" : "Compare and save"}</button>
         <Link href="/future-seasonality" className="button">{t.futureSeasonality}</Link>
         <button
           className="button primary"
@@ -1943,8 +2075,27 @@ export default function Home() {
         </button>
       </div>
 
+      <div className="hint">{lang === "it" ? "Replica, distribuzione, copertura valutaria ed ETN non sono disponibili; l'esclusione usa solo le categorie note e può essere incompleta." : "Replication, distribution, currency hedging and ETNs are unavailable; exclusion uses only known categories and may be incomplete."}</div>
       <div className="hint">{t.hint}</div>
       <div className="status">{error ? <span className="error">{t.statusError}: {error}</span> : statusText}</div>
+      <details className="dataStatus">
+        <summary>{lang === "it" ? "Stato dei dati e stagionalità watchlist" : "Data status and watchlist seasonality"}</summary>
+        <p>{lang === "it" ? "Ultima risposta API" : "Last API response"}: {lastBatchAt ? new Date(lastBatchAt).toLocaleString(lang) : "-"} · {lang === "it" ? "Cache quotazioni fino a 10 minuti; la data di seduta non coincide necessariamente con l'aggiornamento." : "Quote cache up to 10 minutes; session date is not necessarily the retrieval time."}</p>
+        <p>{lang === "it" ? "Ticker con errore" : "Tickers with errors"}: {rows.filter((row) => !row.ok).length}. {lang === "it" ? "Un errore non conferma un delisting." : "An error does not confirm a delisting."}</p>
+        <p>{lang === "it" ? "Quotazione mancante tra le risposte valide" : "Missing price among valid responses"}: {rows.filter((row) => row.ok && !Number.isFinite(row.price)).length}</p>
+        {rows.some((row) => !row.ok) && <details><summary>{lang === "it" ? "Mostra errori" : "Show errors"}</summary><ul>{rows.filter((row) => !row.ok).map((row) => <li key={row.ticker}>{row.ticker}: {row.error || (lang === "it" ? "errore sconosciuto" : "unknown error")}</li>)}</ul></details>}
+        <button className="button" disabled={!watchlist.length || watchSeasonScan?.running} onClick={scanWatchlist}>{lang === "it" ? "Analizza stagionalità watchlist" : "Analyze watchlist seasonality"}</button>
+        {watchSeasonScan && <p role="status">{watchSeasonScan.done}/{watchSeasonScan.total} · {lang === "it" ? "errori" : "errors"}: {watchSeasonScan.failed}</p>}
+        <p className="hint">{lang === "it" ? "Solo finestre favorevoli attive calcolate su richiesta; finestre future o critiche non sono coperte." : "Only active favorable windows are calculated on request; upcoming or unfavorable windows are not covered."}</p>
+        {watchlist.length > 0 && <ul>{watchlist.map((ticker) => {
+          const row = rows.find((item) => item.ticker === ticker);
+          const season = seasonCache[ticker];
+          const active = season?.seasonalWindows?.find((window) => (window.minSuccessRate ?? 0) >= minSuccess);
+          return <li key={ticker}><strong>{ticker}</strong>: {season ? active ? `${formatDateKey(active.startKey)}–${formatDateKey(active.endKey)} · ${fmt(active.minSuccessRate, 0)}%` : (lang === "it" ? "nessuna finestra attiva sopra soglia" : "no active window above threshold") : (lang === "it" ? "non analizzato" : "not analyzed")} · {lang === "it" ? "seduta" : "session"}: {row?.lastDate ? String(row.lastDate).slice(0, 10) : "-"} · {lang === "it" ? "dati ottenuti" : "fetched"}: {row?.fetchedAt ? new Date(row.fetchedAt).toLocaleString(lang) : "-"}</li>;
+        })}</ul>}
+      </details>
+      {watchlistStorageError && <p className="error" role="alert">{lang === "it" ? "Impossibile leggere o salvare la watchlist nel browser: le modifiche potrebbero non essere persistenti." : "Could not read or save the watchlist in this browser: changes may not persist."}</p>}
+      <WatchlistManager watchlist={watchlist} setWatchlist={setWatchlist} lang={lang} />
       {total > 0 && (
         <div className="progress">
           <div style={{ width: `${Math.min(100, (loaded / total) * 100)}%` }} />
@@ -1952,6 +2103,14 @@ export default function Home() {
       )}
 
       <div className="tableHint">{t.scrollHint}</div>
+      <nav className="tablePagination" aria-label={lang === "it" ? "Pagine risultati" : "Result pages"}>
+        <label>{lang === "it" ? "Righe per pagina" : "Rows per page"} <select value={tablePageSize} onChange={(event) => setTablePageSize(Number(event.target.value))}>
+          <option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="0">{lang === "it" ? "Tutte" : "All"}</option>
+        </select></label>
+        <button className="button small" disabled={currentPage <= 1} onClick={() => setTablePage((page) => Math.max(1, page - 1))}>{lang === "it" ? "Precedente" : "Previous"}</button>
+        <span>{lang === "it" ? "Pagina" : "Page"} {currentPage} / {pageCount} · {pageRows.length} / {filtered.length}</span>
+        <button className="button small" disabled={currentPage >= pageCount} onClick={() => setTablePage((page) => Math.min(pageCount, page + 1))}>{lang === "it" ? "Successiva" : "Next"}</button>
+      </nav>
       <div className="tableWrap" data-tour="table">
         <table className="table">
           <colgroup>
@@ -1966,13 +2125,14 @@ export default function Home() {
                   <ColumnHeader
                     label={t.columns[key] || key}
                     keyName={key}
+                    disableSort={key === "insights"}
                     activeKey={sort.key}
                     dir={sort.dir}
                     helpText={t.columnHelp[key]}
                     isOpen={openHeaderKey === key}
                     onToggle={() => setOpenHeaderKey((prev) => (prev === key ? null : key))}
                     onSort={() => doSort(key)}
-                    filterType={NUMERIC_COLUMN_KEYS.has(key) ? "numeric" : "categorical"}
+                    filterType={key === "insights" ? null : NUMERIC_COLUMN_KEYS.has(key) ? "numeric" : "categorical"}
                     filterOptions={columnOptionsMap[key]}
                     filterValue={columnFilters[key]}
                     isFilterOpen={openFilterKey === key}
@@ -1991,30 +2151,7 @@ export default function Home() {
               ))}
             </tr>
           </thead>
-          <tbody>
-            {filtered.map((x) => {
-              const season = seasonCache[x.ticker];
-              const activeWindow = (season?.seasonalWindows || []).find((w) => (w.minSuccessRate ?? 0) >= minSuccess) || null;
-              const trendLabel = localizedTrendLabel(x.trend || "-", t);
-              const rsi = x.rsi14 == null ? "-" : fmt(x.rsi14, 0);
-              const score = x.score ?? 0;
-              const seasonLabel = activeWindow ? (score >= 80 ? t.aligned : t.watch) : "-";
-              const seasonTone = !activeWindow ? "off" : score >= 80 ? "aligned" : "watch";
-              const rowState = { trendLabel, rsi, score, seasonLabel, seasonTone, profileStatus: computeProfileStatus(x, profile) };
-
-              return (
-                <tr key={x.ticker}>
-                  {orderedVisibleColumns.map((key) => <Fragment key={`${x.ticker}-${key}`}>{renderCell(key, x, rowState)}</Fragment>)}
-                </tr>
-              );
-            })}
-
-            {!filtered.length && !loading && (
-              <tr>
-                <td colSpan={Math.max(orderedVisibleColumns.length, 1)} className="loadingBox">{t.noResults}</td>
-              </tr>
-            )}
-          </tbody>
+          {tableBody}
         </table>
       </div>
 
@@ -2024,7 +2161,7 @@ export default function Home() {
             <div className="modalHead">
               <div>
                 <h2>{t.flowTitle}</h2>
-                <div className="hint">Proxy di rotazione, non flussi netti certificati: Yahoo Finance non rileva sottoscrizioni o riscatti. Ogni classifica usa il rendimento del periodo scelto; 1G, 3G, 1S e 1M permettono di distinguere spinta recente e trend consolidato.</div>
+                <div className="hint">{t.flowHint}</div>
               </div>
               <button className="button" onClick={() => setFlowOpen(false)}>{t.modalClose}</button>
             </div>
@@ -2061,14 +2198,14 @@ export default function Home() {
             </div>
             <div className="flowGrid">
               <div className="flowPanel">
-                <h3>Forza media categorie</h3>
+                <h3>{lang === "it" ? "Forza media categorie" : "Average category strength"}</h3>
                 {capitalFlow.categoryDemand.map((item) => (
-                  <div key={item.category} className="flowRow"><span><strong>{item.category}</strong><small>{item.count} ETF · RVOL medio {item.rvol == null ? "-" : `${fmt(item.rvol, 1)}x`} · score medio {fmt(item.score, 0)}</small></span><strong className={cls(item.value)}>{pct(item.value)}</strong></div>
+                  <div key={item.category} className="flowRow"><span><strong>{item.category}</strong><small>{item.count} ETF · {lang === "it" ? "RVOL medio" : "Average RVOL"} {item.rvol == null ? "-" : `${fmt(item.rvol, 1)}x`} · {lang === "it" ? "score medio" : "average score"} {fmt(item.score, 0)}</small></span><strong className={cls(item.value)}>{pct(item.value)}</strong></div>
                 ))}
               </div>
               <div className="flowPanel">
-                <h3>Lettura del segnale</h3>
-                <div className="hint">Un ETF presente in alto su 1G/3G ma debole su 1S/1M sta rimbalzando nel breve. Un ETF forte anche su 1S e 1M mostra una rotazione piu persistente. I segnali divergenti non misurano flussi reali di capitale.</div>
+                <h3>{lang === "it" ? "Lettura del segnale" : "Reading the signal"}</h3>
+                <div className="hint">{lang === "it" ? "Confronta periodi diversi per distinguere variazioni recenti e rendimento piu persistente. Le classifiche non misurano flussi reali di capitale." : "Compare periods to distinguish recent changes from more persistent returns. These rankings do not measure actual capital flows."}</div>
               </div>
             </div>
           </div>
@@ -2078,6 +2215,7 @@ export default function Home() {
       {purchaseDraft && <PurchaseModal t={t} draft={purchaseDraft} onChange={setPurchaseDraft} onConfirm={savePurchase} onClose={() => setPurchaseDraft(null)} />}
 
       {simulationsOpen && <SimulationsModal t={t} lang={lang} simulations={simulations} rows={rows} onClose={() => setSimulationsOpen(false)} onRemove={(id) => setSimulations((current) => current.filter((item) => item.id !== id))} />}
+      {portfolioToolsOpen && <PortfolioTools rows={rows} lang={lang} onClose={() => setPortfolioToolsOpen(false)} />}
 
       {(modalLoading || modal) && (
         <SeasonModal
@@ -2139,15 +2277,17 @@ export default function Home() {
 }
 
 function Field({ label, children }) {
+  const id = useId();
+  const isGroup = children.type === "label" || children.type === "button";
   return (
     <div className="field">
-      <label>{label}</label>
-      {children}
+      {isGroup ? <span className="fieldLabel">{label}</span> : <label htmlFor={id}>{label}</label>}
+      {isGroup ? children : cloneElement(children, { id })}
     </div>
   );
 }
 
-function CategoryMultiSelect({ options, selected, onChange, placeholder, clearLabel, selectedCount }) {
+function CategoryMultiSelect({ id, options, selected, onChange, placeholder, clearLabel, selectedCount }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
@@ -2165,7 +2305,7 @@ function CategoryMultiSelect({ options, selected, onChange, placeholder, clearLa
 
   return (
     <div className="multiSelect" ref={ref}>
-      <button type="button" className="multiTrigger" onClick={() => setOpen((v) => !v)}>
+      <button id={id} type="button" className="multiTrigger" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span>{selected.length ? selectedCount(selected.length) : placeholder}</span>
         <span className={`chevron ${open ? "open" : ""}`}>▾</span>
       </button>
@@ -2202,6 +2342,7 @@ function CategoryMultiSelect({ options, selected, onChange, placeholder, clearLa
 function ColumnHeader({
   label,
   keyName,
+  disableSort,
   activeKey,
   dir,
   helpText,
@@ -2235,7 +2376,7 @@ function ColumnHeader({
       >
         <span>{label}</span>
       </button>
-      <button
+      {!disableSort && <button
         type="button"
         className={`sortArrowButton ${isActive ? "active" : ""}`}
         onClick={(event) => {
@@ -2246,7 +2387,7 @@ function ColumnHeader({
         title={`Sort by ${label}`}
       >
         <span className={`sortArrow ${isActive ? "active" : ""}`}>{sortChar}</span>
-      </button>
+      </button>}
       {filterType && (
         <button
           type="button"
@@ -2255,7 +2396,7 @@ function ColumnHeader({
             event.stopPropagation();
             onToggleFilter();
           }}
-          aria-label={t.filterButtonLabel}
+          aria-label={`${t.filterButtonLabel}: ${label}`}
           title={t.filterButtonLabel}
         >
           <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
@@ -2280,6 +2421,7 @@ function ColumnHeader({
 
 function ColumnFilterPanel({ type, options, value, onChange, onClear, t }) {
   const [query, setQuery] = useState("");
+  const [visibleCount, setVisibleCount] = useState(50);
 
   if (type === "numeric") {
     const min = value?.min ?? "";
@@ -2321,17 +2463,22 @@ function ColumnFilterPanel({ type, options, value, onChange, onClear, t }) {
         <input
           className="filterSearchInput"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => { setQuery(e.target.value); setVisibleCount(50); }}
           placeholder={t.filterSearchPlaceholder}
         />
       )}
       <div className="multiOptions filterOptionsList">
-        {filteredOptions.map((opt) => (
+        {filteredOptions.slice(0, visibleCount).map((opt) => (
           <label key={opt} className="multiOption">
             <input type="checkbox" checked={selected.includes(opt)} onChange={() => toggle(opt)} />
             <span>{opt}</span>
           </label>
         ))}
+        {visibleCount < filteredOptions.length && (
+          <button type="button" className="button small" onClick={() => setVisibleCount((count) => count + 50)}>
+            {t === I18N.it ? "Mostra altri" : "Show more"} ({Math.min(visibleCount, filteredOptions.length)}/{filteredOptions.length})
+          </button>
+        )}
         {!filteredOptions.length && <div className="muted">{t.filterNoOptions}</div>}
       </div>
       <button type="button" className="button small ghost" onClick={() => onChange([])}>{t.filterClear}</button>
@@ -2785,6 +2932,7 @@ function SeasonWindowTable({ rows, windows, minSuccess, lang }) {
     <>
       <h3 className="sectionTitle">{t.activeWindows} · {t.minSuccess} {minSuccess}%</h3>
       <div className="hint">{t.windowsHint}</div>
+      <div className="hint">{lang === "it" ? "Finestre selezionate sui dati storici: il risultato può essere sovrastimato e non garantisce rendimenti futuri." : "Windows are selected on historical data: results may be overstated and do not guarantee future returns."}</div>
       <div className="tableWrap" style={{ maxHeight: "55vh" }}>
         <table className="miniTable">
           <thead>
@@ -2793,6 +2941,8 @@ function SeasonWindowTable({ rows, windows, minSuccess, lang }) {
               <th>{t.duration}</th>
               {windows.flatMap((w) => [
                 <th key={`wa${w}`}>{t.average} {w}a</th>,
+                <th key={`wm${w}`}>{t.median} {w}a</th>,
+                <th key={`ww${w}`}>{t.worst} {w}a</th>,
                 <th key={`ws${w}`}>{t.successRate} {w}a</th>,
                 <th key={`wn${w}`}>{t.count} {w}a</th>,
               ])}
@@ -2806,6 +2956,8 @@ function SeasonWindowTable({ rows, windows, minSuccess, lang }) {
                 <td>{r.durationDays} {t.dayLabel}</td>
                 {windows.flatMap((w) => [
                   <td key={`wa${w}-${i}`} className={cls(r.byWindow?.[w]?.avg)}>{pct(r.byWindow?.[w]?.avg)}</td>,
+                  <td key={`wm${w}-${i}`}>{pct(r.byWindow?.[w]?.median)}</td>,
+                  <td key={`ww${w}-${i}`}>{pct(r.byWindow?.[w]?.worst)} ({r.byWindow?.[w]?.worstYear ?? "-"})</td>,
                   <td key={`ws${w}-${i}`}>{r.byWindow?.[w]?.successRate?.toFixed(1) ?? "-"}%</td>,
                   <td key={`wn${w}-${i}`}>{r.byWindow?.[w]?.samples || 0}</td>,
                 ])}
@@ -2814,7 +2966,7 @@ function SeasonWindowTable({ rows, windows, minSuccess, lang }) {
             ))}
             {!rows.length && (
               <tr>
-                <td colSpan={windows.length * 3 + 3} className="loadingBox">{t.noWindow}</td>
+                <td colSpan={windows.length * 5 + 3} className="loadingBox">{t.noWindow}</td>
               </tr>
             )}
           </tbody>
@@ -2930,6 +3082,8 @@ function MonthlyTables({ data, windows, lang }) {
                 <tr>
                   <th>{t.month}</th>
                   <th>{t.average}</th>
+                  <th>{t.median}</th>
+                  <th>{t.worst}</th>
                   <th>{t.successRate}</th>
                   <th>{t.count}</th>
                   <th>Bull {t.average}</th>
@@ -2943,6 +3097,8 @@ function MonthlyTables({ data, windows, lang }) {
                   <tr key={m.month}>
                     <td>{t.months[m.month - 1]}</td>
                     <td className={cls(m.avg)}>{pct(m.avg)}</td>
+                    <td>{pct(m.median)}</td>
+                    <td>{pct(m.worst)} ({m.worstYear ?? "-"})</td>
                     <td>{m.successRate?.toFixed(1) ?? "-"}%</td>
                     <td>{m.samples}</td>
                     <td className={cls(m.bull?.avg)}>{pct(m.bull?.avg)}</td>

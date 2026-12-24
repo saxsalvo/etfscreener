@@ -22,7 +22,7 @@ export async function GET(request) {
     return NextResponse.json({ error: "Ticker non presente nella lista" }, { status: 400 });
   }
 
-  const key = `season:v3:${ticker}:${windows.join("-")}`;
+  const key = `season:v4:${ticker}:${windows.join("-")}`;
   const cached = cacheGet(key, CACHE_MS);
   if (cached) return NextResponse.json(cached);
 

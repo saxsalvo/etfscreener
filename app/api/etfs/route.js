@@ -343,6 +343,7 @@ async function getOne(ticker, forceRefresh = false) {
     const payload = {
       ticker,
       ok: true,
+      fetchedAt: new Date().toISOString(),
       name: quote?.longName || quote?.shortName || chart?.meta?.longName || ticker,
       categories: getTickerCategories(ticker),
       isin: quote?.isin || null,

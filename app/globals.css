@@ -102,6 +102,149 @@ select {
   min-width: 88px;
 }
 
+.marketOverview {
+  margin: 18px 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(16, 26, 43, 0.96);
+  box-shadow: var(--shadow);
+}
+
+.marketHeading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.marketHeading h2,
+.marketHeading p,
+.marketSection h3 {
+  margin: 0 0 8px;
+}
+
+.marketHeading p,
+.marketSection p,
+.marketDetails p,
+.marketTicker {
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.marketPeriod,
+.alertSettings label:not(.alertToggle) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.marketPeriod select,
+.alertSettings input[type="number"] {
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.marketCaveat,
+.marketNotice {
+  color: var(--warning);
+  line-height: 1.45;
+}
+
+.marketSummary {
+  font-weight: 600;
+}
+
+.marketCards,
+.marketSections {
+  display: grid;
+  gap: 12px;
+}
+
+.marketCards {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+.marketSections {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  margin-top: 16px;
+}
+
+.marketCard,
+.marketSection {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+
+.marketCard h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.marketTicker {
+  margin: 5px 0 12px;
+  font-size: 12px;
+}
+
+.marketCard dl {
+  margin: 0;
+}
+
+.marketCard dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.marketCard dt {
+  color: var(--muted);
+}
+
+.marketCard dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.marketRelative {
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+.marketDetails {
+  margin-top: 12px;
+}
+
+.marketDetails summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.alertSettings {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.alertSettings label:not(.alertToggle) {
+  flex: 1 1 170px;
+}
+
+.alertToggle {
+  width: 100%;
+}
+
 .iconButton {
   width: 40px;
   height: 40px;
@@ -218,7 +361,8 @@ select {
   gap: 6px;
 }
 
-.field label {
+.field label,
+.fieldLabel {
   font-size: 12px;
   color: #b8cbe2;
 }
@@ -1269,7 +1413,288 @@ select {
   .page {
     width: min(100% - 14px, 1960px);
   }
+}
 
+  :root {
+    color-scheme: light;
+    --bg: #f5f7fa;
+    --bg-soft: #edf2f7;
+    --panel: #ffffff;
+    --panel-2: #f5f8fc;
+    --panel-3: #e8eff7;
+    --border: #c4d0de;
+    --text: #15283c;
+    --muted: #465e73;
+    --accent: #145594;
+    --accent-2: #086c5c;
+    --positive: #086b4c;
+    --negative: #a9233c;
+    --warning: #805100;
+    --shadow: 0 4px 16px rgba(20, 40, 60, 0.08);
+  }
+
+  body {
+    background: var(--bg);
+  }
+
+  .subtitle, .tableHint, .field label, .fieldLabel, .tourBubble p, .legalFooter p {
+    color: var(--muted);
+  }
+
+  .langSwitch, .marketOverview, .filters, .multiMenu, .modal, .tourBubble,
+  .legalFooter, .card, .flowPanel, .columnGroup, .profilePanel, .simulationRow,
+  .columnOption, .guideSection, .metricDetailCard {
+    background: var(--panel);
+    color: var(--text);
+    border-color: var(--border);
+  }
+
+  .langButton, .iconButton, .field input, .field select, .button, .multiTrigger,
+  .tab, .headerTooltip, .chip, .chartLink {
+    background: var(--panel);
+    color: var(--text);
+    border-color: var(--border);
+  }
+
+  .langButton.active, .tab.active {
+    background: #e4effa;
+    color: #174f84;
+    border-color: #5681a9;
+  }
+
+  .button:hover, .button.ghost, .iconButton:hover, .chartLink:hover {
+    background: #e9f1f8;
+    color: var(--text);
+  }
+
+  .button.primary {
+    background: #185b98;
+    border-color: #185b98;
+    color: #ffffff;
+  }
+
+  .button.primary:hover {
+    background: #114878;
+  }
+
+  .button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .table th, .miniTable th {
+    background: #eaf0f6;
+    color: var(--text);
+  }
+
+  .table td, .miniTable td {
+    border-bottom-color: #e1e8ef;
+  }
+
+  .tableWrap::after {
+    box-shadow: none;
+  }
+
+  .columnLabel:hover, .sortArrow.active, .sortArrowButton.active .sortArrow,
+  .filterButton.active {
+    color: var(--accent);
+  }
+
+  .trendBadge.strong, .scoreBadge.excellent, .statusBadge.strongBuy, .statusBadge.buy {
+    color: #075d42;
+    background: #e2f5ec;
+  }
+
+  .trendBadge.neutral, .scoreBadge.watch, .statusBadge.hold {
+    color: #735000;
+    background: #fff3d4;
+  }
+
+  .trendBadge.weak, .scoreBadge.weak, .scoreBadge.neutral, .statusBadge.sell {
+    color: #9c2339;
+    background: #fce8ec;
+  }
+
+  .scoreBadge.good {
+    color: #145594;
+    background: #e4effa;
+  }
+
+  .buyButton {
+    color: #075d42;
+    background: #e2f5ec;
+  }
+
+  .buyButton:hover {
+    background: #c9ead9;
+  }
+
+  .cardTitle, .flowRow small {
+    color: var(--muted);
+  }
+
+  :focus-visible {
+    outline: 3px solid #185b98;
+    outline-offset: 2px;
+  }
+
+  .portfolioTools details {
+    margin: 14px 0;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .portfolioTools summary {
+    cursor: pointer;
+    font-weight: 700;
+  }
+
+  .toolFields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 10px;
+    margin: 10px 0;
+  }
+
+  .toolFields label {
+    display: flex;
+    flex: 1 1 140px;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--muted);
+  }
+
+  .toolFields input {
+    min-width: 0;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--text);
+  }
+
+  .comparisonChart {
+    width: 100%;
+    max-height: 260px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+  }
+
+  .dataStatus {
+    margin: 12px 0;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--panel);
+  }
+
+  .tablePagination {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 10px 0;
+    color: var(--muted);
+  }
+
+  .tablePagination select {
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--text);
+  }
+
+  .tablePagination .button {
+    width: auto;
+  }
+
+  .dataStatus summary {
+    cursor: pointer;
+    font-weight: 700;
+  }
+
+  .watchlistNote {
+    display: grid;
+    grid-template-columns: minmax(70px, 120px) minmax(0, 1fr);
+    gap: 8px;
+    align-items: start;
+    margin: 8px 0;
+  }
+
+  .watchlistImport {
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .watchlistImport input {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    font-size: 12px;
+  }
+
+  .watchlistNote textarea {
+    min-height: 60px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+  }
+
+  .insightsCell {
+    white-space: normal;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .insightBadge {
+    display: inline-block;
+    margin: 4px 4px 0 0;
+    padding: 2px 6px;
+    border: 1px solid #9eb4cb;
+    border-radius: 999px;
+    color: #174f84;
+    background: #e4effa;
+    text-decoration: none;
+  }
+
+  .insightBadge summary {
+    cursor: pointer;
+  }
+
+  .insightBadge span {
+    display: block;
+    max-width: 260px;
+    margin-top: 4px;
+  }
+
+  .statusReasonList li, .loadingBox, .guideSection h3, .guideSection ul,
+  .metricDetailCard h3, .metricDetailCard p {
+    color: var(--muted);
+  }
+
+  .metricChip {
+    color: var(--text);
+    background: var(--panel-2);
+  }
+
+  .metricChip:hover {
+    color: var(--text);
+    background: #e4effa;
+  }
+
+  .error {
+    color: var(--negative);
+  }
+
+  @media (max-width: 760px) {
   .filters {
     grid-template-columns: 1fr;
   }
