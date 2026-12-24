@@ -6,7 +6,9 @@ import { cloneElement, Fragment, useDeferredValue, useEffect, useId, useMemo, us
 import { mergeVisibleColumns } from "../lib/visible-columns.js";
 import { computeProfileStatus, CUSTOM_METRICS, normalizeProfile, PROFILE_METRICS } from "../lib/investment-status.js";
 import { screeningInsights, isKnownLeveraged } from "../lib/screening-insights.js";
-import MarketOverview from "./market-overview.js";
+import { categoryLabel } from "../lib/category-labels.js";
+import Navigation from "./navigation.js";
+import LoadingIndicator from "./loading-indicator.js";
 import PortfolioTools from "./portfolio-tools.js";
 import WatchlistManager from "./watchlist-manager.js";
 
@@ -1366,9 +1368,9 @@ export default function Home() {
   }, [simulations, preferencesHydrated]);
 
   useEffect(() => {
-    if (!preferencesHydrated || readCookieJson(COOKIE_TOUR_COMPLETED)) return;
+    if (!preferencesHydrated || cookieConsent == null || readCookieJson(COOKIE_TOUR_COMPLETED)) return;
     setTourStep(0);
-  }, [preferencesHydrated]);
+  }, [preferencesHydrated, cookieConsent]);
 
   useEffect(() => {
     function closeTooltipOnOutsideClick(event) {
@@ -1414,7 +1416,7 @@ export default function Home() {
     } catch (e) {
       if (e.name !== "AbortError") setError(e.message || String(e));
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) setLoading(false);
     }
   }
 
@@ -1423,17 +1425,17 @@ export default function Home() {
     return () => abortRef.current?.abort();
   }, []);
 
-  const categories = useMemo(() => [...new Set(rows.flatMap((r) => r.categories || []))].sort(), [rows]);
+  const categories = useMemo(() => [...new Set(rows.flatMap((r) => r.categories || []))].sort((a, b) => categoryLabel(a, lang).localeCompare(categoryLabel(b, lang), lang)), [rows, lang]);
 
   const columnOptionsMap = useMemo(() => {
     const ok = rows.filter((r) => r.ok);
     const map = {};
     for (const key of ["ticker", "name", "category", "currency", "trend", "status", "borsa"]) {
       const values = ok.flatMap((r) => getColumnFilterValues(key, r, t));
-      map[key] = [...new Set(values)].sort((a, b) => String(a).localeCompare(String(b)));
+      map[key] = [...new Set(values)].sort((a, b) => String(key === "category" ? categoryLabel(a, lang) : a).localeCompare(String(key === "category" ? categoryLabel(b, lang) : b), lang));
     }
     return map;
-  }, [rows, t]);
+  }, [rows, t, lang]);
 
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
@@ -1447,7 +1449,7 @@ export default function Home() {
         q &&
         !x.ticker.toLowerCase().includes(q) &&
         !(x.name || "").toLowerCase().includes(q) &&
-        !(x.categories || []).some((c) => c.toLowerCase().includes(q))
+        !(x.categories || []).some((c) => c.toLowerCase().includes(q) || categoryLabel(c, lang).toLowerCase().includes(q))
       ) {
         return false;
       }
@@ -1467,7 +1469,7 @@ export default function Home() {
     data.sort((a, b) => {
       const { key, dir } = sort;
       const stringValue = (row) => {
-        if (key === "category") return (row.categories || []).join(", ");
+        if (key === "category") return (row.categories || []).map((category) => categoryLabel(category, lang)).join(", ");
         if (key === "borsa") return String(row.exchange || "");
         return String(row[key] || "");
       };
@@ -1479,7 +1481,7 @@ export default function Home() {
     });
 
     return data;
-  }, [rows, deferredSearch, only, excluded, excludeLeveraged, minAum, maxTer, missing, sort, deferredColumnFilters, t, watchlistOnly, watchlist]);
+  }, [rows, deferredSearch, only, excluded, excludeLeveraged, minAum, maxTer, missing, sort, deferredColumnFilters, t, lang, watchlistOnly, watchlist]);
 
   const capitalFlow = useMemo(() => {
     const availableRows = rows.filter((row) => row.ok);
@@ -1675,7 +1677,10 @@ export default function Home() {
       );
     }
     if (key === "name") return <td className="name">{row.name || "-"}</td>;
-    if (key === "category") return <td className="categoryCell" title={(row.categories || []).join(", ")}>{(row.categories || []).join(", ") || "-"}</td>;
+    if (key === "category") {
+      const labels = (row.categories || []).map((category) => categoryLabel(category, lang)).join(", ");
+      return <td className="categoryCell" title={labels}>{labels || "-"}</td>;
+    }
     if (key === "ter") return <td>{row.ter == null ? "-" : `${fmt(row.ter)}%`}</td>;
     if (key === "currency") return <td>{row.currency || "-"}</td>;
     if (key === "insights") {
@@ -1814,7 +1819,7 @@ export default function Home() {
         </div>
       </header>
 
-      <MarketOverview rows={rows} watchlist={watchlist} loading={loading} error={error} lang={lang} />
+      <Navigation lang={lang} active="screener" />
 
       {filtersOpen && <div className="filters" data-tour="filters">
         <Field label={t.searchLabel}>
@@ -1825,7 +1830,7 @@ export default function Home() {
           <select value={only} onChange={(e) => setOnly(e.target.value)}>
             <option value="">{t.allCategories}</option>
             {categories.map((c) => (
-              <option key={c}>{c}</option>
+              <option key={c} value={c}>{categoryLabel(c, lang)}</option>
             ))}
           </select>
         </Field>
@@ -1838,6 +1843,7 @@ export default function Home() {
             placeholder={t.excludePlaceholder}
             clearLabel={t.clearExcluded}
             selectedCount={t.selectedCount}
+            formatOption={(category) => categoryLabel(category, lang)}
           />
         </Field>
 
@@ -1887,7 +1893,6 @@ export default function Home() {
         <button className="button primary" onClick={() => setFlowOpen(true)}>{t.capitalFlows}</button>
         <button className="button primary" onClick={() => setSimulationsOpen(true)}>{t.simulations} ({simulations.length})</button>
         <button className="button" onClick={() => setPortfolioToolsOpen(true)}>{lang === "it" ? "Confronto e PAC" : "Compare and save"}</button>
-        <Link href="/future-seasonality" className="button">{t.futureSeasonality}</Link>
         <Link href="/future-seasonality?scope=screener" className="button" onClick={(event) => {
           try {
             sessionStorage.setItem("etf_seasonality_filtered", JSON.stringify(filtered.map((row) => row.ticker)));
@@ -1900,7 +1905,7 @@ export default function Home() {
 
       <div className="hint">{lang === "it" ? "Replica, distribuzione, copertura valutaria ed ETN non sono disponibili; l'esclusione usa solo le categorie note e può essere incompleta." : "Replication, distribution, currency hedging and ETNs are unavailable; exclusion uses only known categories and may be incomplete."}</div>
       <div className="hint">{t.hint}</div>
-      <div className="status">{error ? <span className="error">{t.statusError}: {error}</span> : statusText}</div>
+      {loading ? <LoadingIndicator>{statusText}</LoadingIndicator> : <div className="status">{error ? <span className="error">{t.statusError}: {error}</span> : statusText}</div>}
       <details className="dataStatus">
         <summary>{lang === "it" ? "Stato dei dati" : "Data status"}</summary>
         <p>{lang === "it" ? "Ultima risposta API" : "Last API response"}: {lastBatchAt ? new Date(lastBatchAt).toLocaleString(lang) : "-"} · {lang === "it" ? "Cache quotazioni fino a 10 minuti; la data di seduta non coincide necessariamente con l'aggiornamento." : "Quote cache up to 10 minutes; session date is not necessarily the retrieval time."}</p>
@@ -1949,6 +1954,7 @@ export default function Home() {
                     onSort={() => doSort(key)}
                     filterType={key === "insights" ? null : NUMERIC_COLUMN_KEYS.has(key) ? "numeric" : "categorical"}
                     filterOptions={columnOptionsMap[key]}
+                    formatFilterOption={key === "category" ? (category) => categoryLabel(category, lang) : undefined}
                     filterValue={columnFilters[key]}
                     isFilterOpen={openFilterKey === key}
                     onToggleFilter={() => setOpenFilterKey((prev) => (prev === key ? null : key))}
@@ -1989,7 +1995,7 @@ export default function Home() {
                 {selectedFlow.inflow.length ? (
                   selectedFlow.inflow.map((item) => (
                     <div key={item.ticker} className="flowRow">
-                      <span><strong>{item.ticker}</strong> · {item.name}<small>{item.category} · Score {fmt(item.score, 0)} · RVOL {item.rvol == null ? "-" : `${fmt(item.rvol, 1)}x`}</small><FlowReturns item={item} /></span>
+                      <span><strong>{item.ticker}</strong> · {item.name}<small>{categoryLabel(item.category, lang)} · Score {fmt(item.score, 0)} · RVOL {item.rvol == null ? "-" : `${fmt(item.rvol, 1)}x`}</small><FlowReturns item={item} /></span>
                       <strong className={cls(item[flowPeriod])}>{pct(item[flowPeriod])}</strong>
                     </div>
                   ))
@@ -2002,7 +2008,7 @@ export default function Home() {
                 {selectedFlow.outflow.length ? (
                   selectedFlow.outflow.map((item) => (
                     <div key={item.ticker} className="flowRow">
-                      <span><strong>{item.ticker}</strong> · {item.name}<small>{item.category} · Score {fmt(item.score, 0)} · RVOL {item.rvol == null ? "-" : `${fmt(item.rvol, 1)}x`}</small><FlowReturns item={item} /></span>
+                      <span><strong>{item.ticker}</strong> · {item.name}<small>{categoryLabel(item.category, lang)} · Score {fmt(item.score, 0)} · RVOL {item.rvol == null ? "-" : `${fmt(item.rvol, 1)}x`}</small><FlowReturns item={item} /></span>
                       <strong className={cls(item[flowPeriod])}>{pct(item[flowPeriod])}</strong>
                     </div>
                   ))
@@ -2015,7 +2021,7 @@ export default function Home() {
               <div className="flowPanel">
                 <h3>{lang === "it" ? "Forza media categorie" : "Average category strength"}</h3>
                 {capitalFlow.categoryDemand.map((item) => (
-                  <div key={item.category} className="flowRow"><span><strong>{item.category}</strong><small>{item.count} ETF · {lang === "it" ? "RVOL medio" : "Average RVOL"} {item.rvol == null ? "-" : `${fmt(item.rvol, 1)}x`} · {lang === "it" ? "score medio" : "average score"} {fmt(item.score, 0)}</small></span><strong className={cls(item.value)}>{pct(item.value)}</strong></div>
+                  <div key={item.category} className="flowRow"><span><strong>{categoryLabel(item.category, lang)}</strong><small>{item.count} ETF · {lang === "it" ? "RVOL medio" : "Average RVOL"} {item.rvol == null ? "-" : `${fmt(item.rvol, 1)}x`} · {lang === "it" ? "score medio" : "average score"} {fmt(item.score, 0)}</small></span><strong className={cls(item.value)}>{pct(item.value)}</strong></div>
                 ))}
               </div>
               <div className="flowPanel">
@@ -2058,7 +2064,7 @@ export default function Home() {
 
       {analysisModal && <MetricAnalysisModal data={analysisModal} lang={lang} onClose={() => setAnalysisModal(null)} />}
 
-      {cookieConsent == null && (
+      {preferencesHydrated && cookieConsent == null && (
         <CookieConsentModal
           t={t}
           onAccept={() => onCookieConsent("accepted")}
@@ -2066,7 +2072,7 @@ export default function Home() {
         />
       )}
 
-      {tourStep != null && <GuidedTour step={tourStep} onChange={setTourStep} onClose={() => { writeCookieJson(COOKIE_TOUR_COMPLETED, true); setTourStep(null); }} />}
+      {tourStep != null && <GuidedTour lang={lang} step={tourStep} onChange={setTourStep} onClose={() => { writeCookieJson(COOKIE_TOUR_COMPLETED, true); setTourStep(null); }} />}
 
       <footer className="legalFooter">
         <h3>{t.legalTitle}</h3>
@@ -2089,7 +2095,7 @@ function Field({ label, children }) {
   );
 }
 
-function CategoryMultiSelect({ id, options, selected, onChange, placeholder, clearLabel, selectedCount }) {
+function CategoryMultiSelect({ id, options, selected, onChange, placeholder, clearLabel, selectedCount, formatOption }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
@@ -2118,7 +2124,7 @@ function CategoryMultiSelect({ id, options, selected, onChange, placeholder, cle
             {options.map((item) => (
               <label key={item} className="multiOption">
                 <input type="checkbox" checked={selected.includes(item)} onChange={() => toggle(item)} />
-                <span>{item}</span>
+                <span>{formatOption(item)}</span>
               </label>
             ))}
           </div>
@@ -2132,7 +2138,7 @@ function CategoryMultiSelect({ id, options, selected, onChange, placeholder, cle
         <div className="chipRow">
           {selected.map((item) => (
             <button key={item} type="button" className="chip" onClick={() => toggle(item)}>
-              {item} ×
+              {formatOption(item)} ×
             </button>
           ))}
         </div>
@@ -2153,6 +2159,7 @@ function ColumnHeader({
   onSort,
   filterType,
   filterOptions,
+  formatFilterOption,
   filterValue,
   isFilterOpen,
   onToggleFilter,
@@ -2211,6 +2218,7 @@ function ColumnHeader({
         <ColumnFilterPanel
           type={filterType}
           options={filterOptions || []}
+          formatOption={formatFilterOption}
           value={filterValue}
           onChange={onFilterChange}
           onClear={onClearFilter}
@@ -2221,7 +2229,7 @@ function ColumnHeader({
   );
 }
 
-function ColumnFilterPanel({ type, options, value, onChange, onClear, t }) {
+function ColumnFilterPanel({ type, options, value, onChange, onClear, t, formatOption = (option) => option }) {
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(50);
 
@@ -2253,7 +2261,7 @@ function ColumnFilterPanel({ type, options, value, onChange, onClear, t }) {
 
   const selected = value || [];
   const q = query.trim().toLowerCase();
-  const filteredOptions = q ? options.filter((o) => String(o).toLowerCase().includes(q)) : options;
+  const filteredOptions = q ? options.filter((o) => String(formatOption(o)).toLowerCase().includes(q)) : options;
 
   function toggle(opt) {
     onChange(selected.includes(opt) ? selected.filter((x) => x !== opt) : [...selected, opt]);
@@ -2273,7 +2281,7 @@ function ColumnFilterPanel({ type, options, value, onChange, onClear, t }) {
         {filteredOptions.slice(0, visibleCount).map((opt) => (
           <label key={opt} className="multiOption">
             <input type="checkbox" checked={selected.includes(opt)} onChange={() => toggle(opt)} />
-            <span>{opt}</span>
+            <span>{formatOption(opt)}</span>
           </label>
         ))}
         {visibleCount < filteredOptions.length && (
@@ -2596,10 +2604,15 @@ function ProfileSettingsModal({ profile, onChange, onClose }) {
   );
 }
 
-function GuidedTour({ step, onChange, onClose }) {
+function GuidedTour({ step, onChange, onClose, lang }) {
   const [position, setPosition] = useState(null);
-  const steps = [
-    { target: "filters", title: "Filtri", body: "Cerca ETF, restringi per categoria, AUM, TER e stagionalita. Solo watchlist mostra esclusivamente i titoli salvati." },
+  const steps = lang === "en" ? [
+    { target: "filters", title: "Filters", body: "Search ETFs and narrow by category, size or costs. Watchlist only shows saved tickers." },
+    { target: "term", title: "Term", body: "Choose Long, Short or Custom. Each ETF's status uses the selected profile." },
+    { target: "actions", title: "Tools", body: "Choose columns, refresh quotes, compare relative strength and analyze the filtered ETFs' seasonality." },
+    { target: "table", title: "ETF table", body: "Select a ticker, trend, score or status for details. The star adds or removes it from the watchlist." },
+  ] : [
+    { target: "filters", title: "Filtri", body: "Cerca ETF e restringi per categoria, dimensione o costi. Solo watchlist mostra esclusivamente i titoli salvati." },
     { target: "term", title: "Term", body: "Scegli Long, Short o Custom. Lo status di ogni ETF usa le metriche del profilo selezionato." },
     { target: "actions", title: "Strumenti", body: "Personalizza le colonne, aggiorna le quotazioni, consulta la rotazione relativa e analizza la stagionalita degli ETF filtrati." },
     { target: "table", title: "Tabella ETF", body: "Clicca ticker, Trend, Score o Status per il dettaglio della riga. La stella aggiunge o rimuove l'ETF dalla watchlist." },
@@ -2610,12 +2623,14 @@ function GuidedTour({ step, onChange, onClose }) {
     function placeBubble() {
       const target = document.querySelector(`[data-tour="${current.target}"]`);
       if (!target) return setPosition(null);
-      target.scrollIntoView({ block: "center" });
+      target.scrollIntoView({ block: target.getBoundingClientRect().height > window.innerHeight - 240 ? "start" : "center" });
       const rect = target.getBoundingClientRect();
+      const top = Math.max(6, rect.top - 6);
+      const left = Math.max(6, rect.left - 6);
       setPosition({
-        focus: { top: Math.max(6, rect.top - 6), left: Math.max(6, rect.left - 6), width: Math.min(window.innerWidth - 12, rect.width + 12), height: Math.min(window.innerHeight - 12, rect.height + 12) },
-        top: Math.min(window.innerHeight - 210, Math.max(16, rect.bottom + 14)),
-        left: Math.min(window.innerWidth - 360, Math.max(16, rect.left)),
+        focus: { top, left, width: Math.max(0, Math.min(window.innerWidth - 6, rect.right + 6) - left), height: Math.max(0, Math.min(window.innerHeight - 6, rect.bottom + 6) - top) },
+        top: Math.max(16, Math.min(window.innerHeight - 210, rect.bottom + 14)),
+        left: Math.max(16, Math.min(window.innerWidth - 360, rect.left)),
       });
     }
     placeBubble();
@@ -2628,9 +2643,9 @@ function GuidedTour({ step, onChange, onClose }) {
   }, [current.target]);
 
   return (
-    <div className="tourLayer" role="dialog" aria-modal="true" aria-label="Tour guidato">
+    <div className="tourLayer" role="dialog" aria-modal="true" aria-label={lang === "it" ? "Tour guidato" : "Guided tour"}>
       {position && <div className="tourFocus" style={position.focus} />}
-      {position && <div className="tourBubble" style={{ top: position.top, left: position.left }}><div className="tourCount">{step + 1} / {steps.length}</div><h2>{current.title}</h2><p>{current.body}</p><div className="tourActions"><button className="button small ghost" onClick={onClose}>Chiudi tour</button><button className="button small primary" onClick={() => step === steps.length - 1 ? onClose() : onChange(step + 1)}>{step === steps.length - 1 ? "Fine" : "Avanti"}</button></div></div>}
+      {position && <div className="tourBubble" style={{ top: position.top, left: position.left }}><div className="tourCount">{step + 1} / {steps.length}</div><h2>{current.title}</h2><p>{current.body}</p><div className="tourActions"><button className="button small ghost" onClick={onClose}>{lang === "it" ? "Chiudi tour" : "Close tour"}</button><button className="button small primary" onClick={() => step === steps.length - 1 ? onClose() : onChange(step + 1)}>{step === steps.length - 1 ? (lang === "it" ? "Fine" : "Done") : (lang === "it" ? "Avanti" : "Next")}</button></div></div>}
     </div>
   );
 }

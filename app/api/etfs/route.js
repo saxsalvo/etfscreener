@@ -3,6 +3,7 @@ import { ALL_FAMOUS_ETF_TICKERS, getTickerCategories } from "../../../lib/etfs";
 import { yahooFinance, priceOf, pctReturn, normalizeExpenseRatio, normalizeDateValue, ageInYears, withTimeout, NO_VALIDATE } from "../../../lib/yahoo";
 import { cacheGet, cacheSet } from "../../../lib/cache";
 import { computeLongTermMetrics } from "../../../lib/technical-metrics";
+import { parseTickerSelection } from "../../../lib/etf-selection";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -421,9 +422,19 @@ async function mapLimit(items, limit, mapper) {
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
+  const forceRefresh = searchParams.get("refresh") === "1";
+  if (searchParams.has("tickers")) {
+    let tickers;
+    try {
+      tickers = parseTickerSelection(searchParams.get("tickers"));
+    } catch (error) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    const data = await mapLimit(tickers, 6, (ticker) => getOne(ticker, forceRefresh));
+    return NextResponse.json({ page: 1, pageSize: tickers.length, total: tickers.length, hasMore: false, data, generatedAt: new Date().toISOString() });
+  }
   const page = Math.max(1, Number(searchParams.get("page") || 1));
   const pageSize = Math.min(50, Math.max(5, Number(searchParams.get("pageSize") || 25)));
-  const forceRefresh = searchParams.get("refresh") === "1";
   const start = (page - 1) * pageSize;
   const tickers = ALL_FAMOUS_ETF_TICKERS.slice(start, start + pageSize);
 

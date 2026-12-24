@@ -1,20 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { getMarketOverview, getWatchlistAlerts } from "../lib/market-overview.js";
+import Link from "next/link";
+import { compareToBenchmark, getMarketOverview, getWatchlistAlerts } from "../lib/market-overview.js";
 
 const STORAGE_KEY = "etf_dashboard_alerts";
 const DEFAULT_SETTINGS = { enabled: false, dailyMove: 5, maxTer: 1 };
 const COPY = {
   it: {
     title: "Panoramica di mercato",
-    intro: "Una lettura rapida basata su quattro ETF rappresentativi, non sull'intero mercato.",
+    intro: "Una lettura rapida tramite ETF di esempio: le aree possono sovrapporsi e non rappresentano l'intero mercato.",
     caveat: "Rendimenti e volumi non misurano entrate o uscite di capitale. I flussi netti effettivi non sono disponibili. Non sono previsioni né consigli di investimento.",
     partial: "Caricamento in corso: la panoramica e gli avvisi possono essere incompleti.",
     error: "Il caricamento non è stato completato: la panoramica e gli avvisi possono essere incompleti.",
     period: "Periodo del confronto",
     periods: { weekReturn: "1 settimana", monthReturn: "1 mese", quarterReturn: "3 mesi" },
-    assets: { equities: "Azioni globali", bonds: "Obbligazioni USA", gold: "Oro", commodities: "Materie prime" },
+    assets: { equities: "Azioni globali", usEquities: "Azioni USA: grandi società", europeEquities: "Azioni Europa sviluppata", pacificEquities: "Azioni Pacifico sviluppato", bonds: "Obbligazioni USA", euroCorporateBonds: "Obbligazioni societarie in euro", gold: "Oro", commodities: "Materie prime" },
     summary: (first, last, period) => `Nel periodo ${period}, ${first} ha registrato il rendimento maggiore e ${last} il minore tra gli ETF confrontabili.`,
     tie: (period) => `Nel periodo ${period}, gli ETF confrontabili hanno registrato lo stesso rendimento.`,
     insufficient: "Dati confrontabili insufficienti per il riepilogo. Attendi il caricamento o aggiorna le quotazioni.",
@@ -25,9 +26,12 @@ const COPY = {
     behind: "Sotto VT",
     similar: "Vicino a VT",
     reference: "Riferimento",
+    differentCurrency: "Valuta diversa o mancante",
+    differentDate: "Data diversa",
+    currency: "Valuta",
     rvol: "Volume relativo",
     why: "Perché questi risultati?",
-    method: "Gli ETF sono esempi, non rappresentano perfettamente ogni asset. Il riepilogo confronta i rendimenti dello stesso periodo e della stessa ultima seduta; servono almeno due valori. Rispetto a VT: sopra o sotto oltre 1 punto percentuale, altrimenti vicino. I dati possono essere ritardati o datati; controlla la data. Settimana e trimestre corrispondono a circa 5 e 60 sedute, mese a circa un mese di calendario. RVOL confronta il volume dell'ultima seduta con la media delle ultime 20, che include la seduta stessa. Non è un flusso netto; il volume può essere parziale durante la seduta. Rendimenti in valuta di quotazione, senza conversione valutaria, tasse o costi di negoziazione.",
+    method: "Gli ETF sono esempi e le esposizioni possono sovrapporsi: VT include anche USA, Europa e Pacifico. VPL copre il Pacifico sviluppato, inclusa l'Australia; IEAC.MI riguarda obbligazioni societarie in euro, non tutte le obbligazioni europee. Il riepilogo confronta solo ETF con la stessa valuta di quotazione di VT e la stessa ultima seduta; servono almeno due valori. Rispetto a VT: sopra o sotto oltre 1 punto percentuale, altrimenti vicino. Settimana e trimestre corrispondono a circa 5 e 60 sedute, mese a circa un mese di calendario. RVOL confronta il volume dell'ultima seduta con la media delle ultime 20, che include la seduta stessa. Non è un flusso netto. Dati ritardati o incompleti; rendimenti senza conversione valutaria, tasse o costi di negoziazione e non necessariamente comprensivi di dividendi.",
     alerts: "Avvisi watchlist",
     alertsHelp: "Facoltativi, mostrati solo qui quando la pagina è aperta e i dati sono caricati. Non sono notifiche in tempo reale.",
     enable: "Attiva avvisi",
@@ -46,23 +50,16 @@ const COPY = {
     terAlert: "TER riportato",
     unavailable: (n) => `Dati non disponibili per ${n} ETF della watchlist; gli avvisi relativi potrebbero mancare.`,
     missingMetrics: (n) => `Variazione giornaliera o TER mancanti per ${n} ETF della watchlist; non è possibile valutare tutte le soglie.`,
-    education: "Guida rapida per iniziare",
-    basics: "Diversificare significa distribuire il rischio, non eliminarlo. Prima di investire valuta orizzonte temporale, capacità di sostenere perdite, liquidità necessaria e situazione personale.",
-    checklist: "Controlla indice seguito, composizione, costi, valuta, borsa, dimensione e documentazione del fondo. Una buona performance recente o un volume elevato non garantiscono rendimenti futuri.",
-    practical: "La valuta di quotazione non elimina necessariamente il rischio cambio degli asset sottostanti. Prezzo di mercato, NAV e spread denaro/lettera possono differire. Trattamento fiscale e compensazione delle minusvalenze dipendono da strumento e situazione personale: verifica con un professionista.",
-    examplesTitle: "Esempi puramente illustrativi, non portafogli consigliati",
-    examples: "Tre combinazioni ipotetiche azioni / obbligazioni: 20% / 80%, 60% / 40%, 80% / 20%. Hanno esposizioni e rischi diversi; anche le obbligazioni possono perdere valore. Non includono liquidità, costi, tasse o esigenze individuali.",
-    review: "Un controllo periodico può verificare se i pesi si sono allontanati dall'allocazione scelta; eventuali modifiche comportano costi e conseguenze fiscali da valutare.",
   },
   en: {
     title: "Market overview",
-    intro: "A quick view based on four representative ETFs, not the entire market.",
+    intro: "A quick view using example ETFs: regions may overlap and do not represent the entire market.",
     caveat: "Returns and volumes do not measure capital inflows or outflows. Actual net flows are not available. These are not forecasts or investment advice.",
     partial: "Loading: the overview and alerts may be incomplete.",
     error: "Loading did not complete: the overview and alerts may be incomplete.",
     period: "Comparison period",
     periods: { weekReturn: "1 week", monthReturn: "1 month", quarterReturn: "3 months" },
-    assets: { equities: "Global equities", bonds: "US bonds", gold: "Gold", commodities: "Commodities" },
+    assets: { equities: "Global equities", usEquities: "US large-cap equities", europeEquities: "Developed European equities", pacificEquities: "Developed Pacific equities", bonds: "US bonds", euroCorporateBonds: "Euro corporate bonds", gold: "Gold", commodities: "Commodities" },
     summary: (first, last, period) => `Over ${period}, ${first} had the highest return and ${last} the lowest among comparable ETFs.`,
     tie: (period) => `Over ${period}, comparable ETFs had the same return.`,
     insufficient: "Not enough comparable data for a summary. Wait for loading or refresh quotes.",
@@ -73,9 +70,12 @@ const COPY = {
     behind: "Below VT",
     similar: "Close to VT",
     reference: "Reference",
+    differentCurrency: "Different or missing currency",
+    differentDate: "Different date",
+    currency: "Currency",
     rvol: "Relative volume",
     why: "Why these results?",
-    method: "These ETFs are examples and do not perfectly represent each asset class. The summary compares returns over the same period and last session; at least two values are required. Compared with VT: above or below by more than 1 percentage point, otherwise close. Data may be delayed or stale; check the date. Week and quarter are approximately 5 and 60 sessions, month is about one calendar month. RVOL compares the latest session's volume with the last 20 sessions' average, including that session. It is not a net flow; volume may be incomplete during trading. Returns are in the listing currency, without currency conversion, taxes or trading costs.",
+    method: "These ETFs are examples and exposures can overlap: VT includes US, Europe and Pacific equities. VPL covers the developed Pacific including Australia; IEAC.MI covers euro corporate bonds, not all European bonds. The summary compares only ETFs with the same listing currency as VT and the same latest session; at least two values are required. Compared with VT: above or below by more than 1 percentage point, otherwise close. Week and quarter are approximately 5 and 60 sessions, month is about one calendar month. RVOL compares the latest session's volume with the last 20 sessions' average, including that session. It is not a net flow. Data may be delayed or incomplete; returns exclude currency conversion, taxes and trading costs, and do not necessarily include dividends.",
     alerts: "Watchlist alerts",
     alertsHelp: "Optional, shown only here while the page is open and data is loaded. These are not real-time notifications.",
     enable: "Enable alerts",
@@ -94,13 +94,6 @@ const COPY = {
     terAlert: "reported TER",
     unavailable: (n) => `Data unavailable for ${n} watchlist ETFs; their alerts may be missing.`,
     missingMetrics: (n) => `Daily change or TER missing for ${n} watchlist ETFs; not all thresholds can be evaluated.`,
-    education: "A quick guide to getting started",
-    basics: "Diversification spreads risk; it does not eliminate it. Consider your time horizon, ability to bear losses, liquidity needs and personal circumstances before investing.",
-    checklist: "Check the tracked index, holdings, costs, currency, exchange, fund size and documentation. Strong recent performance or volume does not guarantee future returns.",
-    practical: "Listing currency does not necessarily remove currency risk from the underlying assets. Market price, NAV and bid/ask spread may differ. Tax treatment and loss offsets depend on the instrument and personal circumstances: consult a qualified professional.",
-    examplesTitle: "Purely illustrative examples, not recommended portfolios",
-    examples: "Three hypothetical equity / bond combinations: 20% / 80%, 60% / 40%, 80% / 20%. They have different exposures and risks; bonds can lose value too. These exclude cash, costs, taxes and individual needs.",
-    review: "A periodic review can check whether weights have drifted from a chosen allocation; any changes may have trading costs and tax consequences.",
   },
 };
 
@@ -161,12 +154,8 @@ export default function MarketOverview({ rows, watchlist, loading, error, lang }
   }
 
   function relativeLabel(asset) {
-    if (asset.ticker === benchmark.ticker) return asset.date && Number.isFinite(asset.row?.[period]) ? t.reference : t.missing;
-    const value = asset.row?.[period];
-    const reference = benchmark.row?.[period];
-    if (!asset.date || asset.date !== benchmark.date || !Number.isFinite(value) || !Number.isFinite(reference)) return t.missing;
-    const difference = value - reference;
-    return difference > 1 ? t.ahead : difference < -1 ? t.behind : t.similar;
+    const result = compareToBenchmark(asset, benchmark, period);
+    return result === "currency" ? t.differentCurrency : result === "date" ? t.differentDate : t[result];
   }
 
   return (
@@ -180,6 +169,7 @@ export default function MarketOverview({ rows, watchlist, loading, error, lang }
         </label>
       </div>
       <p className="marketCaveat">{t.caveat}</p>
+      <p className="hint">{lang === "it" ? "Il riepilogo confronta solo ETF con la stessa valuta di VT e la stessa data; le esposizioni possono sovrapporsi." : "The summary compares only ETFs with VT's currency and the same date; exposures may overlap."}</p>
       {(loading || error) && <p className="marketNotice" role="status">{error ? t.error : t.partial}</p>}
       <p className="marketSummary">
         {overview.ranked.length
@@ -192,9 +182,9 @@ export default function MarketOverview({ rows, watchlist, loading, error, lang }
         {overview.assets.map((asset) => (
           <article className="marketCard" key={asset.ticker}>
             <h3>{t.assets[asset.key]}</h3>
-            <p className="marketTicker">{asset.ticker} · {t.date}: {asset.date || t.missing}</p>
+            <p className="marketTicker">{asset.ticker} · {t.currency}: {asset.row?.currency || t.missing} · {t.date}: {asset.date || t.missing}</p>
             <dl>
-              {Object.entries(t.periods).map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{percent(asset.row?.[key])}</dd></div>)}
+              <div><dt>{t.periods[period]}</dt><dd>{percent(asset.row?.[period])}</dd></div>
               <div><dt>{t.rvol}</dt><dd>{Number.isFinite(asset.row?.relativeVolume) ? `${asset.row.relativeVolume.toFixed(2)}x` : "-"}</dd></div>
             </dl>
             <p className="marketRelative">{t.relative}: <strong>{asset.row ? relativeLabel(asset) : t.missing}</strong></p>
@@ -224,14 +214,8 @@ export default function MarketOverview({ rows, watchlist, loading, error, lang }
             </div>
           )}
         </section>
-        <section className="marketSection">
-          <h3>{t.education}</h3>
-          <p>{t.basics}</p>
-          <p>{t.checklist}</p>
-          <p>{t.practical}</p>
-          <details className="marketDetails"><summary>{t.examplesTitle}</summary><p>{t.examples}</p><p>{t.review}</p></details>
-        </section>
       </div>
+      <p><Link href="/education">{lang === "it" ? "Impara le basi nella pagina Formazione" : "Learn the basics on the education page"}</Link></p>
     </section>
   );
 }

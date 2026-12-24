@@ -11,6 +11,7 @@ The application is for education and personal research. It is not investment adv
 - Saves the watchlist and personal notes locally, with CSV/JSON import and export; the investment profile uses a technical browser cookie.
 - Opens TradingView charts using exchange-aware links for supported Yahoo ticker suffixes.
 - Provides a separate seasonality lab for future windows, exact periods and historical market regimes.
+- Separates the screener, market overview, seasonality lab, and a financial-education page with an original quiz.
 - Shows a plain-language market overview, optional watchlist alerts, and educational portfolio examples.
 - Provides a simple/quant column view, explainable indicators, historical comparison, PAC projection, and contribution-based rebalancing.
 
@@ -21,6 +22,7 @@ Market calculations use Yahoo Finance close when available, falling back to adju
 The simple view includes available TER, listing currency, 52-week drawdown and a concise technical context. Seasonality is available on its dedicated page. Replication method, distribution policy, hedging and ETN classifications are not available in the existing feed. The known-leveraged exclusion uses catalog categories only and can miss instruments. Example filter presets are transparent screening criteria, not personalized recommendations.
 
 The table renders 50 results per page by default to keep interactions responsive; page size can be changed or set to all. Filters and sorting operate on the full matching set, not just the current page. The filtered set can be passed to the seasonality page.
+Catalog categories have localized, human-readable labels; underlying category keys and previously saved filter selections remain unchanged. The categories are overlapping catalog labels rather than verified fund classifications.
 
 ### Short and medium term
 
@@ -80,9 +82,15 @@ The PAC tool uses a user-specified constant annual return and end-of-month contr
 
 ## Market overview and watchlist alerts
 
-The overview compares four illustrative US-listed ETFs: VT (global equities), BND (US bonds), GLD (gold), and DBC (commodities). These are examples rather than comprehensive measures of their asset classes. One-week, one-month, and approximately 60-session returns and relative volume are shown in each ETF's listing currency. The summary compares only ETFs with valid returns and the same latest session date as VT. Relative labels compare the selected return with VT, using a one-percentage-point threshold. Check the displayed dates: quotes can be delayed, stale, incomplete, or unavailable.
+The **Markets** page loads only its illustrative ETFs and the local watchlist, rather than the entire catalog. Examples are VT (global equities), SPY (US large caps), VGK (developed Europe), VPL (developed Pacific including Australia), BND (US bonds), IEAC.MI (euro-denominated investment-grade corporate bonds), GLD (gold), and DBC (commodities). VT overlaps the regional equity examples; euro corporate bonds are not a proxy for all European bonds. They are examples, not comprehensive measures or investment recommendations.
 
-Optional in-app watchlist alerts use configurable thresholds for absolute daily return and reported annual TER. Settings are saved in browser local storage. Alerts are evaluated only using currently loaded data while the page is open; they are not live notifications, and missing quotes or metrics can prevent alerts. The educational allocation examples are illustrations, not recommendations.
+The period selector changes the return shown on each card as well as the ranking: one week is approximately five sessions, three months approximately 60 sessions, and one month approximately one calendar month. Returns are shown in listing currencies, without conversion; summaries and relative labels exclude ETFs with a different or missing currency or a different latest session from VT. Relative labels use a one-percentage-point threshold. Quotes can be delayed, stale, incomplete, or unavailable.
+
+Optional in-app watchlist alerts on the Markets page use configurable thresholds for absolute daily return and reported annual TER. Settings are saved in browser local storage. Alerts are evaluated only using currently loaded data while the page is open; they are not live notifications, and missing quotes or metrics can prevent alerts. The educational allocation examples are illustrations, not recommendations.
+
+## Financial education
+
+The **Learn** page contains short original lessons on investing, diversification, inflation, rates, debt, cycles and costs, followed by a ten-question quiz with explanations. Quiz answers are kept only in the current page state and are not saved or sent to external services. The page links to Ray Dalio's public channel for further exploration; the lessons and quiz are original and not official channel content.
 
 ## Relative strength and rotation
 
@@ -106,7 +114,10 @@ Prices use Yahoo Finance close when available, otherwise adjusted close, and the
 ## Project structure
 
 - `app/page.js`: main screener UI, filters, dialogs, profiles, watchlist, and rotation dashboard.
-- `app/market-overview.js`: educational overview and configurable in-app watchlist alerts.
+- `app/market/page.js`: market overview and watchlist data loading.
+- `app/market-overview.js`: market cards and configurable in-app watchlist alerts.
+- `app/education/page.js`: financial lessons and quiz.
+- `app/navigation.js`: navigation between application sections.
 - `app/portfolio-tools.js`: comparison and hypothetical portfolio simulations.
 - `app/watchlist-manager.js`: local notes and watchlist import/export.
 - `app/api/etfs/route.js`: Yahoo data aggregation, return, trend, score, risk, and long-term metric payload.
@@ -115,6 +126,9 @@ Prices use Yahoo Finance close when available, otherwise adjusted close, and the
 - `app/api/history/route.js`: cached price history for comparisons.
 - `app/future-seasonality/page.js`: future seasonality view.
 - `lib/etfs.js`: categorized ETF ticker catalog, including additional liquid global tickers.
+- `lib/category-labels.js`: localized category labels without changing catalog keys.
+- `lib/etf-selection.js`: validation of explicit catalog ticker requests.
+- `lib/education.js`: original bilingual lessons, quiz and answer grading.
 - `lib/market-overview.js`: market comparison and watchlist alert calculations.
 - `lib/technical-metrics.js`: SMA200 distance, ATH drawdown, range position, and SMA cross calculations.
 - `lib/investment-status.js`: profile-based status engine.

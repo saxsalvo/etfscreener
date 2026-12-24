@@ -1,8 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ALL_FAMOUS_ETF_TICKERS } from "../../lib/etfs";
+import Navigation from "../navigation.js";
+import LoadingIndicator from "../loading-indicator.js";
 
 const I18N = {
   it: {
@@ -230,7 +231,7 @@ export default function FutureSeasonalityPage() {
 
   return (
     <main className="page">
-      <nav className="actions"><Link href="/" className="button">{t.back}</Link></nav>
+      <Navigation lang={lang} active="seasonality" />
       <h1 className="title">{text("Laboratorio stagionalità", "Seasonality lab")}</h1>
       <p className="subtitle">{text("Esplora finestre future e confronta i risultati storici su 10, 15, 20 e 30 anni.", "Explore future windows and compare 10, 15, 20 and 30 years of history.")}</p>
       <form className="seasonResearchForm" onSubmit={startAnalysis}>
@@ -249,6 +250,7 @@ export default function FutureSeasonalityPage() {
       <p className="seasonResearchNotice">{text("Dati Yahoo: chiusura, con adjusted close solo se la chiusura manca; dividendi non necessariamente inclusi. Bull/bear: SPY sopra/sotto SMA200 alla prima seduta della finestra, non classificazione dell'intero anno. Benchmark mancante = regime sconosciuto. La ricerca ottimizza sugli stessi dati storici e può sovrastimare i risultati; non è una previsione né consulenza.", "Yahoo prices use close, falling back to adjusted close; dividends are not necessarily included. Bull/bear: SPY above/below SMA200 at the first session of the window, not a classification of the entire year. Missing benchmark = unknown regime. Searching and scoring on the same history can overstate results; this is neither a forecast nor advice.")}</p>
       {scope === "catalog" && <p className="hint">{text("Il catalogo completo richiede molte richieste Yahoo e può impiegare tempo o incontrare limiti. Interrompi arresta l'invio di nuove richieste; quelle già avviate possono continuare sul server.", "Scanning the full catalog sends many Yahoo requests and may take time or hit rate limits. Cancel stops new requests; those already started may continue on the server.")}</p>}
       {error && <p className="error" role="alert">{error}</p>}
+      {running && <LoadingIndicator>{text("Analisi stagionale in corso", "Seasonality analysis in progress")}</LoadingIndicator>}
       {progress && <p role="status">{text("Elaborati", "Processed")} {progress.done}/{progress.total} · {text("errori", "errors")}: {failures.length}{progress.mode === "search" ? ` · ${text("storico/regime insufficiente", "insufficient history/regime")}: ${insufficient}` : ""}{progress.cancelled ? ` · ${text("interrotto", "cancelled")}` : ""}<br />{progress.mode === "search" ? text("Ricerca", "Search") : text("Periodo esatto", "Exact period")}: {progress.start} → {progress.end} · {text("regime", "regime")}: {progress.regime} · {text("copertura", "coverage")}: {progress.coverage}%{progress.mode === "search" ? ` · ${text("successo minimo", "minimum win rate")}: ${progress.minSuccess}%` : ""}</p>}
       {failures.length > 0 && <details><summary>{text("Mostra errori dei ticker", "Show ticker errors")} ({failures.length})</summary><ul>{failures.map((item) => <li key={item.ticker}>{item.ticker}: {item.message}</li>)}</ul></details>}
       {warnings.length > 0 && <details><summary className="error">{text("Benchmark SPY non disponibile", "SPY benchmark unavailable")} ({warnings.length})</summary><ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></details>}
