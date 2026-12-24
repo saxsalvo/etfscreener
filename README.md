@@ -14,6 +14,7 @@ The application is for education and personal research. It is not investment adv
 - Separates the screener, market overview, seasonality lab, and a financial-education page with an original quiz.
 - Shows a plain-language market overview, optional watchlist alerts, and educational portfolio examples.
 - Provides a simple/quant column view, explainable indicators, historical comparison, PAC projection, and contribution-based rebalancing.
+- Offers a local-only questionnaire and declared-position review on the Portfolio page.
 
 ## Metrics
 
@@ -76,6 +77,10 @@ The data-status panel shows request times, failed tickers, and the latest sessio
 
 ## Portfolio tools
 
+The **Portfolio** page keeps questionnaire answers and entered positions in page memory only; it does not persist them or send them to the server. It illustrates 20/80, 60/40, or 80/20 equity/bond examples using the transparent rules shown on the page, or withholds an example for a short horizon or missing/uncertain emergency reserve. These arbitrary examples are not suitability assessments, recommended allocations, loss estimates, or investment advice; age, income and experience are discussion points, not inputs to the example rule.
+
+The position review accepts ticker or checksum-valid ISIN, user-entered current values in a single currency, and user-declared exposure. It reports weights and simple concentration checks, but cannot verify holdings, actual overlap, suitability, or the best ETF. Only three share-class ISINs (VWCE, AGGH and EIMI) are recognized locally; shown `.MI` symbols are example listings, not proof of the user's listing. Other valid ISINs remain unidentified and are clearly marked. The three fund examples are educational, not recommendations; verify current fund documentation and listing.
+
 Historical comparison retrieves up to 20 years of available daily prices for 2–4 catalog tickers and compares common dates only. Values use listing currencies without conversion; drawdowns and monthly returns are calculated on the common sample. TER estimates use a hypothetical 10,000 initial investment, zero gross return and constant fees and should not be added to actual historical returns.
 
 The PAC tool uses a user-specified constant annual return and end-of-month contributions; it excludes seasonality, inflation, taxes and costs. Rebalancing distributes new contributions across underweight positions in proportion to their shortfalls, without selling, and states when exact targets are unattainable. All results are illustrative, not investment advice.
@@ -119,6 +124,7 @@ Prices use Yahoo Finance close when available, otherwise adjusted close, and the
 - `app/education/page.js`: financial lessons and quiz.
 - `app/navigation.js`: navigation between application sections.
 - `app/portfolio-tools.js`: comparison and hypothetical portfolio simulations.
+- `app/portfolio/page.js`: local questionnaire and user-declared position review.
 - `app/watchlist-manager.js`: local notes and watchlist import/export.
 - `app/api/etfs/route.js`: Yahoo data aggregation, return, trend, score, risk, and long-term metric payload.
 - `app/api/seasonality/route.js`: seasonality endpoint and SPY benchmark retrieval.
@@ -130,6 +136,7 @@ Prices use Yahoo Finance close when available, otherwise adjusted close, and the
 - `lib/etf-selection.js`: validation of explicit catalog ticker requests.
 - `lib/education.js`: original bilingual lessons, quiz and answer grading.
 - `lib/market-overview.js`: market comparison and watchlist alert calculations.
+- `lib/portfolio-configurator.js`: illustrative scenario rules, ISIN validation, and declared position weights.
 - `lib/technical-metrics.js`: SMA200 distance, ATH drawdown, range position, and SMA cross calculations.
 - `lib/investment-status.js`: profile-based status engine.
 - `lib/seasonality.js`: seasonal statistics and Bull/Bear sample separation.

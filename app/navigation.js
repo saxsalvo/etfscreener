@@ -4,6 +4,7 @@ export default function Navigation({ lang, active }) {
   const items = [
     { href: "/", key: "screener", it: "Screener", en: "Screener" },
     { href: "/market", key: "market", it: "Mercati", en: "Markets" },
+    { href: "/portfolio", key: "portfolio", it: "Portafoglio", en: "Portfolio" },
     { href: "/future-seasonality", key: "seasonality", it: "Stagionalità", en: "Seasonality" },
     { href: "/education", key: "education", it: "Formazione", en: "Learn" },
   ];

@@ -71,6 +71,77 @@ select {
   font-size: 1rem;
 }
 
+.portfolioPage {
+  max-width: 1100px;
+}
+
+.portfolioSection {
+  margin-top: 20px;
+  padding: clamp(14px, 3vw, 24px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  line-height: 1.5;
+}
+
+.portfolioSection h2 {
+  margin-top: 0;
+}
+
+.portfolioSection a {
+  color: var(--accent);
+}
+
+.portfolioForm,
+.portfolioHolding {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  align-items: end;
+  gap: 14px;
+}
+
+.portfolioForm label,
+.portfolioHolding label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.portfolioForm input,
+.portfolioForm select,
+.portfolioHolding input,
+.portfolioHolding select {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.portfolioHolding {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.portfolioActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.portfolioResult {
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  overflow-wrap: anywhere;
+}
+
 .langSwitch {
   display: flex;
   gap: 8px;
