@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { ALL_FAMOUS_ETF_TICKERS } from "../../../lib/etfs";
 import { cacheGet, cacheSet } from "../../../lib/cache";
-import { yahooFinance, withTimeout, NO_VALIDATE } from "../../../lib/yahoo";
-import { addResearchPaths, evaluateResearchWindow, meetsResearchAverageThreshold, parseCalendarDate, prepareResearchHistory, researchBaseline, researchCurrentContext, researchHoldout, researchRanking, researchRating, researchStability, searchResearchWindows } from "../../../lib/seasonality-research";
+import { yahooFinance, withTimeout, NO_VALIDATE, normalizeDateValue, normalizeExpenseRatio } from "../../../lib/yahoo";
+import { addResearchPaths, evaluateResearchWindow, groupResearchZones, meetsResearchAverageThreshold, parseCalendarDate, prepareResearchHistory, researchAdmission, researchBaseline, researchCorrelation, researchCurrentContext, researchFilteredSummary, researchHoldout, researchPeriod, researchPeriodBaseline, researchRanking, researchStability, searchResearchWindows } from "../../../lib/seasonality-research";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +28,30 @@ async function benchmarkHistory(period1, today) {
     globalThis.__seasonResearchBenchmark.set(key, pending);
   }
   return globalThis.__seasonResearchBenchmark.get(key);
+}
+
+async function exchangeRate(today) {
+  const key = `season-research-eurusd:${today}`;
+  const cached = cacheGet(key, CACHE_MS);
+  if (cached) return cached;
+  if (!globalThis.__seasonResearchFx) globalThis.__seasonResearchFx = new Map();
+  if (!globalThis.__seasonResearchFx.has(key)) {
+    const pending = (async () => {
+      try {
+        const period1 = new Date(parseCalendarDate(today) - 14 * DAY);
+        const chart = await withTimeout(yahooFinance.chart("EURUSD=X", { period1, interval: "1d", return: "array" }, NO_VALIDATE), 10000, "cambio EUR/USD");
+        const quotes = (chart?.quotes || []).filter((quote) => Number.isFinite(quote.close) && quote.close > 0 && quote.date && new Date(quote.date).getTime() < parseCalendarDate(today));
+        quotes.sort((a, b) => new Date(a.date) - new Date(b.date));
+        const latest = quotes.at(-1);
+        if (!latest) throw new Error("Cambio EUR/USD non disponibile");
+        return cacheSet(key, { pair: "EUR/USD", rate: latest.close, date: new Date(latest.date).toISOString().slice(0, 10) });
+      } finally {
+        globalThis.__seasonResearchFx.delete(key);
+      }
+    })();
+    globalThis.__seasonResearchFx.set(key, pending);
+  }
+  return globalThis.__seasonResearchFx.get(key);
 }
 
 export async function GET(request) {
@@ -61,9 +85,11 @@ export async function GET(request) {
 
   try {
     const period1 = new Date(Date.UTC(splitYear - 31, 0, 1));
-    const [chartResult, benchmarkResult] = await Promise.allSettled([
+    const [chartResult, benchmarkResult, summaryResult, fxResult] = await Promise.allSettled([
       withTimeout(yahooFinance.chart(ticker, { period1, interval: "1d", return: "array" }, NO_VALIDATE), 25000, `storico ${ticker}`),
       benchmarkHistory(period1, today),
+      withTimeout(yahooFinance.quoteSummary(ticker, { modules: ["defaultKeyStatistics"] }, NO_VALIDATE), 10000, `metadati ${ticker}`),
+      exchangeRate(today),
     ]);
     if (chartResult.status === "rejected") throw chartResult.reason;
     if (!chartResult.value?.quotes?.length) throw new Error(`Storico ${ticker} vuoto`);
@@ -71,7 +97,7 @@ export async function GET(request) {
     const history = prepareResearchHistory(chartResult.value.quotes, benchmarkResult.status === "fulfilled" ? benchmarkResult.value : [], today);
     if (!history.prices.length) throw new Error(`Nessun prezzo di chiusura rettificato valido per ${ticker}`);
     if (!benchmarkError && history.benchmark.length < 200) benchmarkError = "Storico SPY rettificato insufficiente per SMA200";
-    const options = { regime, trend, coverage, minSuccess, minAverage, referenceYear: splitYear, mode };
+    const options = { regime, trend, coverage, minSuccess, minAverage, referenceYear: splitYear, mode, resultLimit: null, baselineCache: new Map() };
     let analysis;
     if (mode === "exact") {
       const result = evaluateResearchWindow(history, start, end, options);
@@ -79,9 +105,27 @@ export async function GET(request) {
     } else {
       analysis = searchResearchWindows(history, start, end, options);
     }
+    const candidates = analysis.results.map((result) => {
+      const comparison = researchPeriod(history, result, splitYear + 1, splitYear + 5, options);
+      const comparisonBaseline = researchPeriodBaseline(history, result, comparison, options);
+      const preliminary = researchAdmission(comparison, comparisonBaseline, null);
+      const stability = preliminary.reasons.every((reason) => reason === "stability_not_evaluated")
+        ? researchStability(history, result, options) : null;
+      return { ticker, ...result, comparison, comparisonBaseline, stability, admission: researchAdmission(comparison, comparisonBaseline, stability) };
+    });
+    const zones = groupResearchZones(candidates);
+    const summary = summaryResult.status === "fulfilled" ? summaryResult.value : null;
+    const inceptionDate = normalizeDateValue(summary?.defaultKeyStatistics?.fundInceptionDate);
+    const expenseRatio = normalizeExpenseRatio(null, summary);
     return NextResponse.json({
       ticker,
       name: chartResult.value.meta?.longName || chartResult.value.meta?.shortName || null,
+      currency: chartResult.value.meta?.currency || null,
+      inceptionDate: inceptionDate ? inceptionDate.toISOString().slice(0, 10) : null,
+      expenseRatio: Number.isFinite(expenseRatio) ? expenseRatio : null,
+      metadataError: summaryResult.status === "rejected" ? String(summaryResult.reason?.message || summaryResult.reason) : null,
+      fx: fxResult.status === "fulfilled" ? fxResult.value : { pair: "EUR/USD", rate: null, date: null, error: String(fxResult.reason?.message || fxResult.reason) },
+      correlation: researchCorrelation(history),
       asOf: today,
       fetchedAt: new Date().toISOString(),
       firstPriceDate: new Date(history.prices[0].time).toISOString().slice(0, 10),
@@ -89,19 +133,35 @@ export async function GET(request) {
       benchmarkError,
       missingAdjusted: history.missingAdjusted,
       missingBenchmarkAdjusted: history.missingBenchmarkAdjusted,
+      missingAdjustedDates: history.missingAdjustedDates,
+      missingBenchmarkAdjustedDates: history.missingBenchmarkAdjustedDates,
       splitYear,
-      ...analysis,
-      results: analysis.results.map((result) => {
+      qualifyingWindows: analysis.qualifyingWindows ?? null,
+      eligibleWindows: analysis.eligibleWindows ?? null,
+      admittedWindows: candidates.filter((candidate) => candidate.admission.eligible).length,
+      results: zones.map((zone) => {
+        const result = zone.representative;
         const holdout = researchHoldout(history, result, splitYear, options);
-        const stability = result.score == null ? { valid: 0, stable: 0 } : researchStability(history, result, options);
+        const stability = result.stability ?? (result.score == null ? { valid: 0, stable: 0 } : researchStability(history, result, options));
         const baseline = researchBaseline(history, result, options);
+        const admission = researchAdmission(result.comparison, result.comparisonBaseline, stability);
+        const earliestYear = new Date(history.prices[0].time).getUTCFullYear();
+        const allHistory = researchPeriod(history, result, earliestYear, new Date(history.asOf).getUTCFullYear(), options);
         return {
           ...addResearchPaths(history, result),
+          zoneStart: zone.startDate,
+          zoneEnd: zone.endDate,
+          zoneWindows: zone.windows.length,
+          zoneAdmitted: zone.windows.filter((window) => window.admission.eligible).length,
+          selection: researchFilteredSummary(result.observations, options),
+          finalCheck: researchPeriod(history, result, splitYear + 6, splitYear + 10, options),
+          allHistory,
           holdout,
           stability,
           baseline,
           currentContext: researchCurrentContext(history, result),
-          rating: researchRating(result, holdout, stability, baseline),
+          admission,
+          rating: admission.eligible ? "yellow" : admission.reasons.includes("comparison_insufficient") ? "unavailable" : "red",
         };
       }),
     });
