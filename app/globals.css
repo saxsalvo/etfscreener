@@ -1685,6 +1685,12 @@ select {
     width: auto;
   }
 
+  .seasonResearchScroll {
+    max-height: 70vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
   .dataStatus summary {
     cursor: pointer;
     font-weight: 700;

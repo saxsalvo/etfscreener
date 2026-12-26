@@ -98,6 +98,9 @@ const formatDateKey = (key) => {
   return m && d ? `${d}/${m}` : key;
 };
 
+const GENERIC_CATEGORIES = ["europeUCITS", "extendedEuropeUCITS", "requestedEtfs", "requestedEtfs2", "liquidGlobalEtfs", "extendedOther"];
+const researchCategories = (ticker) => getTickerCategories(ticker).filter((category) => !GENERIC_CATEGORIES.includes(category));
+
 export default function FutureSeasonalityPage() {
   const [lang, setLang] = useState("it");
   const [rows, setRows] = useState([]);
@@ -120,11 +123,15 @@ export default function FutureSeasonalityPage() {
   const [splitYear, setSplitYear] = useState("2015");
   const [ordering, setOrdering] = useState("ranking");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
   const [progress, setProgress] = useState(null);
+  const [reports, setReports] = useState([]);
   const [failures, setFailures] = useState([]);
   const [warnings, setWarnings] = useState([]);
   const [priceWarnings, setPriceWarnings] = useState([]);
   const [insufficient, setInsufficient] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   const abortRef = useRef(null);
   const t = I18N[lang];
   const text = (italian, english) => lang === "it" ? italian : english;
@@ -187,13 +194,15 @@ export default function FutureSeasonalityPage() {
     abortRef.current = controller;
     setRunning(true);
     setRows([]);
+    setReports([]);
     setFailures([]);
     setWarnings([]);
     setPriceWarnings([]);
     setInsufficient(0);
     setPage(1);
     setError("");
-    setProgress({ done: 0, total: tickers.length, cancelled: false, mode, start, end, regime, trend, coverage, minSuccess, minAverage, splitYear });
+    setExportError("");
+    setProgress({ done: 0, total: tickers.length, tickers, scope, startedAt: new Date().toISOString(), cancelled: false, mode, start, end, regime, trend, coverage, minSuccess, minAverage, splitYear });
     let cursor = 0;
     await Promise.all(Array.from({ length: Math.min(3, tickers.length) }, async () => {
       while (cursor < tickers.length && !controller.signal.aborted) {
@@ -205,10 +214,13 @@ export default function FutureSeasonalityPage() {
           const response = await fetch(`/api/seasonality-research?${query}`, { signal: controller.signal, cache: "no-store" });
           const data = await response.json();
           if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+          if (!Array.isArray(data.results)) throw new Error("Risultati API non validi");
+          const { results, ...metadata } = data;
           if (data.benchmarkError) setWarnings((current) => [...current, `${ticker}: ${data.benchmarkError}`]);
           if (data.missingAdjusted || data.missingBenchmarkAdjusted) setPriceWarnings((current) => [...current, `${ticker}: ETF ${data.missingAdjusted}, SPY ${data.missingBenchmarkAdjusted}`]);
           if (!reference && mode === "search" && !data.eligibleWindows) setInsufficient((current) => current + 1);
-          setRows((current) => [...current, ...data.results.map((result) => ({ ticker, reference, name: data.name, ...result, qualifyingWindows: data.qualifyingWindows, firstPriceDate: data.firstPriceDate, lastPriceDate: data.lastPriceDate, fetchedAt: data.fetchedAt }))]);
+          setRows((current) => [...current, ...results.map((result) => ({ ticker, reference, name: data.name, ...result, qualifyingWindows: data.qualifyingWindows, firstPriceDate: data.firstPriceDate, lastPriceDate: data.lastPriceDate, fetchedAt: data.fetchedAt }))]);
+          setReports((current) => [...current, { ...metadata, ticker, resultCount: results.length }]);
         } catch (e) {
           if (e.name !== "AbortError") setFailures((current) => [...current, { ticker, message: e.message || String(e) }]);
         } finally {
@@ -216,9 +228,34 @@ export default function FutureSeasonalityPage() {
         }
       }
     }));
-    setProgress((current) => ({ ...current, cancelled: controller.signal.aborted }));
+    setProgress((current) => ({ ...current, cancelled: controller.signal.aborted, finishedAt: new Date().toISOString() }));
     setRunning(false);
     if (abortRef.current === controller) abortRef.current = null;
+  }
+
+  async function exportExcel() {
+    setExporting(true);
+    setExportError("");
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const { buildResearchWorkbook } = await import("../../lib/seasonality-export");
+      const categories = Object.fromEntries(progress.tickers.map((ticker) => [ticker, researchCategories(ticker).map((category) => categoryLabel(category, lang)).join(" · ")]));
+      const workbook = await buildResearchWorkbook({ progress, reports, failures, rows, lang, categories });
+      const buffer = await workbook.xlsx.writeBuffer();
+      const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `stagionalita-${progress.start}-${progress.end}${progress.cancelled ? "-parziale" : ""}.xlsx`;
+        link.click();
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (e) {
+      setExportError(`${text("Esportazione Excel non riuscita", "Excel export failed")}: ${e.message || String(e)}`);
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function openTicker(ticker) {
@@ -243,7 +280,8 @@ export default function FutureSeasonalityPage() {
     : a.startDate.localeCompare(b.startDate) || (b.ranking ?? -1) - (a.ranking ?? -1)), [rankedRows, ordering]);
   const best = useMemo(() => [...rankedRows].filter((item) => item.ranking != null)
     .sort((a, b) => b.ranking - a.ranking || a.startDate.localeCompare(b.startDate))[0], [rankedRows]);
-  const pageCount = Math.max(1, Math.ceil(sortedRows.length / 20));
+  const pageCount = pageSize ? Math.max(1, Math.ceil(sortedRows.length / pageSize)) : 1;
+  const pageRows = pageSize ? sortedRows.slice((page - 1) * pageSize, page * pageSize) : sortedRows;
 
   return (
     <main className="page">
@@ -262,7 +300,7 @@ export default function FutureSeasonalityPage() {
         {mode === "search" && <label>{text("Successo minimo (%)", "Minimum success (%)")}<input type="number" min="0" max="100" step="1" value={minSuccess} onChange={(e) => setMinSuccess(e.target.value)} disabled={running} required /></label>}
         <label>{text("Rendimento medio minimo (%)", "Minimum average return (%)")}<input type="number" step="any" value={minAverage} onChange={(e) => setMinAverage(e.target.value)} placeholder={text("Nessuna soglia", "No threshold")} disabled={running} /></label>
         <label>{text("Selezione fino all'anno", "Selection through year")}<input type="number" min="1970" max={Number(futureDate(0).slice(0, 4)) - 1} step="1" value={splitYear} onChange={(e) => setSplitYear(e.target.value)} disabled={running} required /></label>
-        <div className="actions"><button type="submit" className="button primary" disabled={running}>{text("Avvia analisi", "Start analysis")}</button>{running && <button type="button" className="button" onClick={() => abortRef.current?.abort()}>{text("Interrompi", "Cancel")}</button>}</div>
+        <div className="actions"><button type="submit" className="button primary" disabled={running || exporting}>{text("Avvia analisi", "Start analysis")}</button>{running && <button type="button" className="button" onClick={() => abortRef.current?.abort()}>{text("Interrompi", "Cancel")}</button>}</div>
       </form>
       <p className="hint">{text("Selezione fino all'anno scelto; la verifica successiva è indipendente solo se i criteri sono fissati prima. Scegliere tra molte verifiche o ripetere tentativi la rende esplorativa. Prezzi rettificati, senza costi o tasse; non è una previsione.", "Selection ends at the chosen year; subsequent validation is independent only if criteria are fixed in advance. Choosing among many validations or repeated attempts makes it exploratory. Adjusted prices exclude costs and taxes; this is not a forecast.")}</p>
       <details className="seasonMethod"><summary>{text("Metodologia e limiti", "Methodology and limitations")}</summary>
@@ -277,6 +315,9 @@ export default function FutureSeasonalityPage() {
       {error && <p className="error" role="alert">{error}</p>}
       {running && <LoadingIndicator>{text("Analisi stagionale in corso", "Seasonality analysis in progress")}</LoadingIndicator>}
       {progress && <p role="status">{text("Elaborati", "Processed")} {progress.done}/{progress.total} · {text("errori", "errors")}: {failures.length}{progress.mode === "search" ? ` · ${text("storico/filtri insufficienti", "insufficient history/filters")}: ${insufficient}` : ""}{progress.cancelled ? ` · ${text("interrotto", "cancelled")}` : ""}<br />{progress.mode === "search" ? text("Ricerca", "Search") : text("Periodo esatto", "Exact period")}: {progress.start} → {progress.end} · {text("selezione fino al", "selection through")} {progress.splitYear} · {text("regime", "regime")}: {progress.regime} · trend: {progress.trend} · {text("copertura", "coverage")}: {progress.coverage}%{progress.mode === "search" ? ` · ${text("successo minimo", "minimum win rate")}: ${progress.minSuccess}%` : ""}{progress.minAverage !== "" ? ` · ${text("rendimento medio minimo", "minimum average return")}: ${progress.minAverage}%` : ""}</p>}
+      {progress && <div className="actions"><button type="button" className="button" onClick={exportExcel} disabled={running || exporting}>{exporting ? text("Preparazione Excel…", "Preparing Excel…") : text("Esporta Excel", "Export Excel")}</button></div>}
+      {progress && <p className="hint">{text("Excel include tutti i risultati caricati, non solo la pagina visibile: strumenti, riferimenti, errori, statistiche, osservazioni e curve. La ricerca restituisce fino a 5 finestre per strumento; un'analisi interrotta è parziale.", "Excel includes all loaded results, not just the visible page: instruments, references, errors, statistics, observations and curves. Search returns up to 5 windows per instrument; a cancelled analysis is partial.")}</p>}
+      {exportError && <p className="error" role="alert">{exportError}</p>}
       {failures.length > 0 && <details><summary>{text("Mostra errori dei ticker", "Show ticker errors")} ({failures.length})</summary><ul>{failures.map((item) => <li key={item.ticker}>{item.ticker}: {item.message}</li>)}</ul></details>}
       {warnings.length > 0 && <details><summary className="error">{text("Benchmark SPY non disponibile", "SPY benchmark unavailable")} ({warnings.length})</summary><ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></details>}
       {priceWarnings.length > 0 && <details><summary className="error">{text("Quotazioni senza chiusura rettificata escluse", "Quotes without adjusted close excluded")} ({priceWarnings.length})</summary><ul>{priceWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></details>}
@@ -285,8 +326,11 @@ export default function FutureSeasonalityPage() {
       {referenceRows.length > 0 && <section className="seasonOverview"><h2>{text("Liquidità · fuori classifica", "Cash equivalents · outside ranking")}</h2><p className="hint">{text("SHV e BIL sono riferimenti su titoli di Stato a breve, non segnali stagionali; prezzo e distribuzioni possono distorcere il confronto. Mostrato il periodo completo, senza le soglie di ricerca.", "SHV and BIL are short-term Treasury references, not seasonal signals; prices and distributions can distort comparisons. The full period is shown without search thresholds.")}</p>{referenceRows.map((item) => <p key={item.ticker}><strong>{item.ticker}</strong> · {item.startDate} → {item.endDate} · {text("media 10 anni", "10-year average")}: {pct(item.periods[10].average)} · N {item.periods[10].samples} {item.periods[10].sufficient ? "" : text("(storico insufficiente)", "(insufficient history)")}</p>)}</section>}
       <div className="seasonResultsHead"><h2>{text("Risultati dettagliati", "Detailed results")} ({rankedRows.length})</h2><label>{text("Ordina per", "Order by")} <select value={ordering} onChange={(e) => { setOrdering(e.target.value); setPage(1); }}><option value="ranking">{text("Punteggio euristico", "Heuristic score")}</option><option value="date">{text("Data iniziale", "Start date")}</option><option value="score">{text("Successo minimo", "Minimum success")}</option></select></label></div>
       {!running && progress && !progress.cancelled && !rankedRows.length && <p>{text("Nessuna finestra in classifica. Verifica copertura, soglie, regime, trend ed eventuali errori.", "No ranked windows found. Check coverage, thresholds, regime, trend and errors.")}</p>}
-      {sortedRows.slice((page - 1) * 20, page * 20).map((item) => <ResearchResult key={`${item.ticker}-${item.startDate}-${item.endDate}`} item={item} lang={lang} onHistory={() => openTicker(item.ticker)} />)}
-      {rankedRows.length > 20 && <nav className="tablePagination" aria-label={text("Pagine risultati", "Result pages")}><button className="button small" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>{text("Precedente", "Previous")}</button><span>{page} / {pageCount}</span><button className="button small" onClick={() => setPage((p) => Math.min(pageCount, p + 1))} disabled={page >= pageCount}>{text("Successiva", "Next")}</button></nav>}
+      {rankedRows.length > 0 && <ResearchPagination lang={lang} unit={text("Finestre per pagina", "Windows per page")} page={page} pageSize={pageSize} pageCount={pageCount} total={rankedRows.length} shown={pageRows.length} onPage={setPage} onSize={(size) => { setPageSize(size); setPage(1); }} />}
+      <div className={pageSize === 0 && pageRows.length > 0 ? "seasonResearchScroll" : undefined} tabIndex={pageSize === 0 && pageRows.length > 0 ? 0 : undefined} role={pageSize === 0 && pageRows.length > 0 ? "region" : undefined} aria-label={pageSize === 0 && pageRows.length > 0 ? text("Tutti i risultati dettagliati", "All detailed results") : undefined}>
+        {pageRows.map((item) => <ResearchResult key={`${item.ticker}-${item.startDate}-${item.endDate}`} item={item} lang={lang} onHistory={() => openTicker(item.ticker)} />)}
+      </div>
+      {pageCount > 1 && <ResearchPagination lang={lang} unit={text("Finestre per pagina", "Windows per page")} page={page} pageSize={pageSize} pageCount={pageCount} total={rankedRows.length} shown={pageRows.length} onPage={setPage} onSize={(size) => { setPageSize(size); setPage(1); }} />}
       {modalLoading && (
         <div className="modalBackdrop">
           <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
@@ -345,7 +389,21 @@ function ResearchOverview({ item, lang, splitYear, mode }) {
   </section>;
 }
 
+function ResearchPagination({ lang, unit, page, pageSize, pageCount, total, shown, onPage, onSize }) {
+  const text = (italian, english) => lang === "it" ? italian : english;
+  return <nav className="tablePagination" aria-label={unit}>
+    <label>{unit} <select value={pageSize} onChange={(event) => onSize(Number(event.target.value))}>
+      <option value="50">50</option><option value="100">100</option><option value="0">{text("Tutte (scorrimento)", "All (scroll)")}</option>
+    </select></label>
+    <button type="button" className="button small" onClick={() => onPage(Math.max(1, page - 1))} disabled={page <= 1}>{text("Precedente", "Previous")}</button>
+    <span>{text("Pagina", "Page")} {page} / {pageCount} · {shown} / {total}</span>
+    <button type="button" className="button small" onClick={() => onPage(Math.min(pageCount, page + 1))} disabled={page >= pageCount}>{text("Successiva", "Next")}</button>
+  </nav>;
+}
+
 function ResearchTimeline({ rows, start, end, lang }) {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
   const day = 86400000;
   const first = Date.parse(`${start}T00:00:00Z`);
   const total = Math.round((Date.parse(`${end}T00:00:00Z`) - first) / day) + 1;
@@ -358,11 +416,15 @@ function ResearchTimeline({ rows, start, end, lang }) {
   const tickCount = Math.min(5, total);
   const ticks = Array.from({ length: tickCount }, (_, index) => Math.round(index * (total - 1) / Math.max(1, tickCount - 1)));
   const tickers = [...new Set(rows.map((item) => item.ticker))].sort();
+  const pageCount = pageSize ? Math.max(1, Math.ceil(tickers.length / pageSize)) : 1;
+  const pageTickers = pageSize ? tickers.slice((page - 1) * pageSize, page * pageSize) : tickers;
   return <section className="seasonOverview">
     <h2>{lang === "it" ? "Mappa delle finestre" : "Window map"}</h2>
     <p className="hint">{lang === "it" ? "Le finestre sovrapposte o consecutive formano zone continue. Le date sono indicative, non sedute garantite; apri il dettaglio per vedere le singole finestre. L'intensità indica il punteggio euristico più alto, non una probabilità. Sono mostrate solo le finestre selezionate nel campione iniziale." : "Overlapping or consecutive windows form continuous zones. Dates are indicative, not guaranteed trading sessions; open the details for individual windows. Intensity shows the highest heuristic score, not a probability. Only windows selected in the training sample are shown."}</p>
+    <ResearchPagination lang={lang} unit={lang === "it" ? "ETF per pagina" : "ETFs per page"} page={page} pageSize={pageSize} pageCount={pageCount} total={tickers.length} shown={pageTickers.length} onPage={setPage} onSize={(size) => { setPageSize(size); setPage(1); }} />
     <div className="seasonTimelineAxis"><span aria-hidden="true" /><div className="seasonTimelineDates">{ticks.map((offset, index) => <time className={ticks.length === 5 && (index === 1 || index === 3) ? "seasonTimelineIntermediate" : undefined} style={{ left: `${offset / Math.max(1, total - 1) * 100}%` }} dateTime={dateAt(offset)} key={offset}>{displayDate(dateAt(offset), true)}</time>)}</div></div>
-    {tickers.map((ticker) => {
+    <div className={pageSize === 0 ? "seasonResearchScroll" : undefined} tabIndex={pageSize === 0 ? 0 : undefined} role={pageSize === 0 ? "region" : undefined} aria-label={pageSize === 0 ? (lang === "it" ? "Mappa di tutti gli ETF" : "Map of all ETFs") : undefined}>
+    {pageTickers.map((ticker) => {
       const windows = rows.filter((item) => item.ticker === ticker && item.ranking != null)
         .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate));
       const { segments, zones } = buildResearchTimeline(windows, start, end);
@@ -378,14 +440,14 @@ function ResearchTimeline({ rows, start, end, lang }) {
         </div>
       </div>;
     })}
+    </div>
   </section>;
 }
 
 function ResearchResult({ item, lang, onHistory }) {
   const text = (italian, english) => lang === "it" ? italian : english;
   const rate = (value) => value == null ? "–" : `${value.toFixed(1)}%`;
-  const genericCategories = ["europeUCITS", "extendedEuropeUCITS", "requestedEtfs", "requestedEtfs2", "liquidGlobalEtfs", "extendedOther"];
-  const categories = getTickerCategories(item.ticker).filter((category) => !genericCategories.includes(category));
+  const categories = researchCategories(item.ticker);
   return (
     <article className="seasonResult">
       <div className="seasonResultTop"><div><strong>{item.ticker}</strong>{item.name && item.name !== item.ticker ? ` — ${item.name}` : ""} · {item.startDate} → {item.endDate} · {item.durationDays} {text("giorni", "days")}</div><strong>{text("Successo minimo", "Minimum win rate")}: {rate(item.score)}</strong></div>
