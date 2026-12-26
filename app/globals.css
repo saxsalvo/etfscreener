@@ -1908,20 +1908,43 @@ select {
 .seasonRating.red { color: var(--negative); }
 .seasonRating.unavailable { color: var(--muted); }
 
-.seasonTimelineDates {
-  display: flex;
-  justify-content: space-between;
-  margin: 12px 0 5px 5em;
-  color: var(--muted);
-  font-size: 0.8rem;
-}
-
+.seasonTimelineAxis,
 .seasonTimelineRow {
   display: grid;
   grid-template-columns: 4.5em minmax(0, 1fr);
-  align-items: center;
   gap: 8px;
-  margin: 6px 0;
+}
+
+.seasonTimelineDates {
+  position: relative;
+  height: 1.2em;
+  margin: 12px 0 5px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.seasonTimelineDates time {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.seasonTimelineDates time:first-child {
+  transform: none;
+}
+
+.seasonTimelineDates time:last-child:not(:first-child) {
+  transform: translateX(-100%);
+}
+
+.seasonTimelineRow {
+  align-items: start;
+  margin: 12px 0;
+}
+
+.seasonTimelineContent {
+  min-width: 0;
 }
 
 .seasonTimelineTrack {
@@ -1936,6 +1959,37 @@ select {
   top: 0;
   height: 100%;
   background: var(--accent);
+}
+
+.seasonTimelineInfo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.seasonTimelineZone {
+  color: var(--text);
+}
+
+.seasonTimelineDetails > summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.seasonTimelineDetails ul {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+
+@media (max-width: 600px) {
+  .seasonTimelineIntermediate {
+    display: none;
+  }
 }
 
 .seasonPeriodGrid {

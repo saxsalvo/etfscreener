@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ALL_FAMOUS_ETF_TICKERS, getTickerCategories } from "../../lib/etfs";
 import { categoryLabel } from "../../lib/category-labels";
+import { buildResearchTimeline } from "../../lib/seasonality-research";
 import Navigation from "../navigation.js";
 import LoadingIndicator from "../loading-indicator.js";
 
@@ -347,29 +348,35 @@ function ResearchOverview({ item, lang, splitYear, mode }) {
 function ResearchTimeline({ rows, start, end, lang }) {
   const day = 86400000;
   const first = Date.parse(`${start}T00:00:00Z`);
-  const last = Date.parse(`${end}T00:00:00Z`);
-  const total = Math.round((last - first) / day) + 1;
+  const total = Math.round((Date.parse(`${end}T00:00:00Z`) - first) / day) + 1;
+  const dateAt = (offset) => new Date(first + offset * day).toISOString().slice(0, 10);
+  const displayDate = (date, short = false) => {
+    const [year, month, dayOfMonth] = date.split("-");
+    if (lang !== "it") return short ? `${month}/${dayOfMonth}/${year.slice(2)}` : date;
+    return `${dayOfMonth}/${month}/${short ? year.slice(2) : year}`;
+  };
+  const tickCount = Math.min(5, total);
+  const ticks = Array.from({ length: tickCount }, (_, index) => Math.round(index * (total - 1) / Math.max(1, tickCount - 1)));
   const tickers = [...new Set(rows.map((item) => item.ticker))].sort();
   return <section className="seasonOverview">
     <h2>{lang === "it" ? "Mappa delle finestre" : "Window map"}</h2>
-    <p className="hint">{lang === "it" ? "Le finestre sovrapposte formano zone continue; l'intensità rappresenta il punteggio euristico più alto tra le finestre mostrate, non una probabilità. Sono mostrate solo le finestre selezionate nel campione iniziale." : "Overlapping windows form continuous zones; intensity is the highest heuristic score among displayed windows, not a probability. Only windows selected in the training sample are shown."}</p>
-    <div className="seasonTimelineDates"><span>{start}</span><span>{end}</span></div>
+    <p className="hint">{lang === "it" ? "Le finestre sovrapposte o consecutive formano zone continue. Le date sono indicative, non sedute garantite; apri il dettaglio per vedere le singole finestre. L'intensità indica il punteggio euristico più alto, non una probabilità. Sono mostrate solo le finestre selezionate nel campione iniziale." : "Overlapping or consecutive windows form continuous zones. Dates are indicative, not guaranteed trading sessions; open the details for individual windows. Intensity shows the highest heuristic score, not a probability. Only windows selected in the training sample are shown."}</p>
+    <div className="seasonTimelineAxis"><span aria-hidden="true" /><div className="seasonTimelineDates">{ticks.map((offset, index) => <time className={ticks.length === 5 && (index === 1 || index === 3) ? "seasonTimelineIntermediate" : undefined} style={{ left: `${offset / Math.max(1, total - 1) * 100}%` }} dateTime={dateAt(offset)} key={offset}>{displayDate(dateAt(offset), true)}</time>)}</div></div>
     {tickers.map((ticker) => {
-      const windows = rows.filter((item) => item.ticker === ticker && item.ranking != null);
-      const cells = Array.from({ length: total }, (_, index) => {
-        const time = first + index * day;
-        const active = windows.filter((item) => Date.parse(`${item.startDate}T00:00:00Z`) <= time && Date.parse(`${item.endDate}T00:00:00Z`) >= time);
-        return active.length ? Math.max(...active.map((item) => item.ranking)) : null;
-      });
-      const segments = [];
-      cells.forEach((value, index) => {
-        if (value == null) return;
-        const previous = segments.at(-1);
-        if (previous && previous.end === index && previous.value === value) previous.end += 1;
-        else segments.push({ start: index, end: index + 1, value });
-      });
-      const description = windows.map((item) => `${item.startDate}–${item.endDate}`).join(", ");
-      return <div className="seasonTimelineRow" key={ticker}><strong>{ticker}</strong><div className="seasonTimelineTrack" role="img" aria-label={`${ticker}: ${description || (lang === "it" ? "storico insufficiente" : "insufficient history")}`}>{segments.map((segment) => <span key={segment.start} style={{ left: `${segment.start / total * 100}%`, width: `${(segment.end - segment.start) / total * 100}%`, opacity: 0.3 + segment.value / 100 * 0.7 }} />)}</div></div>;
+      const windows = rows.filter((item) => item.ticker === ticker && item.ranking != null)
+        .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate));
+      const { segments, zones } = buildResearchTimeline(windows, start, end);
+      const description = zones.map((zone) => `${dateAt(zone.start)}–${dateAt(zone.end - 1)}`).join(", ");
+      return <div className="seasonTimelineRow" key={ticker}>
+        <strong>{ticker}</strong>
+        <div className="seasonTimelineContent">
+          <div className="seasonTimelineTrack" role="img" aria-label={`${ticker}: ${description || (lang === "it" ? "storico insufficiente" : "insufficient history")}`}>{segments.map((segment) => <span key={segment.start} style={{ left: `${segment.start / total * 100}%`, width: `${(segment.end - segment.start) / total * 100}%`, opacity: 0.3 + segment.value / 100 * 0.7 }} />)}</div>
+          <div className="seasonTimelineInfo">
+            <div>{lang === "it" ? "Zone:" : "Zones:"} {zones.length ? zones.map((zone, index) => <span className="seasonTimelineZone" key={zone.start}>{index > 0 && " · "}<time dateTime={dateAt(zone.start)}>{displayDate(dateAt(zone.start))}</time> → <time dateTime={dateAt(zone.end - 1)}>{displayDate(dateAt(zone.end - 1))}</time></span>) : (lang === "it" ? "storico insufficiente" : "insufficient history")}</div>
+            {windows.length > 0 && <details className="seasonTimelineDetails"><summary>{windows.length} {lang === "it" ? (windows.length === 1 ? "finestra" : "finestre") : (windows.length === 1 ? "window" : "windows")} · {ticker}</summary><ul>{windows.map((window) => <li key={`${window.startDate}-${window.endDate}`}><time dateTime={window.startDate}>{displayDate(window.startDate)}</time> → <time dateTime={window.endDate}>{displayDate(window.endDate)}</time> · {lang === "it" ? "successo minimo" : "minimum win rate"} {window.score == null ? "–" : `${window.score.toFixed(1)}%`} · {lang === "it" ? "punteggio" : "score"} {window.ranking.toFixed(1)}</li>)}</ul></details>}
+          </div>
+        </div>
+      </div>;
     })}
   </section>;
 }
