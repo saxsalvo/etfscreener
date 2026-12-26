@@ -115,11 +115,14 @@ export default function FutureSeasonalityPage() {
   const [trend, setTrend] = useState("all");
   const [coverage, setCoverage] = useState("80");
   const [minSuccess, setMinSuccess] = useState("60");
-  const [ordering, setOrdering] = useState("date");
+  const [minAverage, setMinAverage] = useState("");
+  const [splitYear, setSplitYear] = useState("2015");
+  const [ordering, setOrdering] = useState("ranking");
   const [page, setPage] = useState(1);
   const [progress, setProgress] = useState(null);
   const [failures, setFailures] = useState([]);
   const [warnings, setWarnings] = useState([]);
+  const [priceWarnings, setPriceWarnings] = useState([]);
   const [insufficient, setInsufficient] = useState(0);
   const abortRef = useRef(null);
   const t = I18N[lang];
@@ -174,8 +177,9 @@ export default function FutureSeasonalityPage() {
       return;
     }
     if (!Number.isFinite(first) || !Number.isFinite(last) || start <= futureDate(0) || last <= first || end > futureDate(366) || (mode === "search" && (last - first > 93 * 86400000 || last - first < 5 * 86400000)) ||
-        coverage === "" || Number(coverage) < 50 || Number(coverage) > 100 || minSuccess === "" || Number(minSuccess) < 0 || Number(minSuccess) > 100) {
-      setError(text("Controlla date e soglie: date future entro un anno; ricerca tra 5 e 93 giorni; copertura 50–100%; successo 0–100%.", "Check dates and thresholds: future dates within one year; search range 5–93 days; coverage 50–100%; success 0–100%."));
+        coverage === "" || Number(coverage) < 50 || Number(coverage) > 100 || minSuccess === "" || Number(minSuccess) < 0 || Number(minSuccess) > 100 || (minAverage !== "" && !Number.isFinite(Number(minAverage))) ||
+        splitYear === "" || !Number.isInteger(Number(splitYear)) || Number(splitYear) < 1970 || Number(splitYear) >= Number(futureDate(0).slice(0, 4))) {
+      setError(text("Controlla date e soglie: date future entro un anno; ricerca tra 5 e 93 giorni; copertura 50–100%; successo 0–100%; rendimento medio numerico; anno di separazione tra 1970 e l'anno scorso.", "Check dates and thresholds: future dates within one year; search range 5–93 days; coverage 50–100%; success 0–100%; numeric average return; split year between 1970 and last year."));
       return;
     }
     const controller = new AbortController();
@@ -184,22 +188,26 @@ export default function FutureSeasonalityPage() {
     setRows([]);
     setFailures([]);
     setWarnings([]);
+    setPriceWarnings([]);
     setInsufficient(0);
     setPage(1);
     setError("");
-    setProgress({ done: 0, total: tickers.length, cancelled: false, mode, start, end, regime, trend, coverage, minSuccess });
+    setProgress({ done: 0, total: tickers.length, cancelled: false, mode, start, end, regime, trend, coverage, minSuccess, minAverage, splitYear });
     let cursor = 0;
     await Promise.all(Array.from({ length: Math.min(3, tickers.length) }, async () => {
       while (cursor < tickers.length && !controller.signal.aborted) {
         const ticker = tickers[cursor++];
         try {
-          const query = new URLSearchParams({ ticker, start, end, mode, regime, trend, coverage, minSuccess });
+          const reference = ["SHV", "BIL"].includes(ticker);
+          const query = new URLSearchParams({ ticker, start, end, mode: reference ? "exact" : mode, regime, trend, coverage, minSuccess, splitYear });
+          if (minAverage !== "" && !reference) query.set("minAverage", minAverage);
           const response = await fetch(`/api/seasonality-research?${query}`, { signal: controller.signal, cache: "no-store" });
           const data = await response.json();
           if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
           if (data.benchmarkError) setWarnings((current) => [...current, `${ticker}: ${data.benchmarkError}`]);
-          if (mode === "search" && !data.eligibleWindows) setInsufficient((current) => current + 1);
-          setRows((current) => [...current, ...data.results.map((result) => ({ ticker, name: data.name, ...result, qualifyingWindows: data.qualifyingWindows, firstPriceDate: data.firstPriceDate, lastPriceDate: data.lastPriceDate, fetchedAt: data.fetchedAt }))]);
+          if (data.missingAdjusted || data.missingBenchmarkAdjusted) setPriceWarnings((current) => [...current, `${ticker}: ETF ${data.missingAdjusted}, SPY ${data.missingBenchmarkAdjusted}`]);
+          if (!reference && mode === "search" && !data.eligibleWindows) setInsufficient((current) => current + 1);
+          setRows((current) => [...current, ...data.results.map((result) => ({ ticker, reference, name: data.name, ...result, qualifyingWindows: data.qualifyingWindows, firstPriceDate: data.firstPriceDate, lastPriceDate: data.lastPriceDate, fetchedAt: data.fetchedAt }))]);
         } catch (e) {
           if (e.name !== "AbortError") setFailures((current) => [...current, { ticker, message: e.message || String(e) }]);
         } finally {
@@ -226,9 +234,14 @@ export default function FutureSeasonalityPage() {
     }
   }
 
-  const sortedRows = useMemo(() => [...rows].sort((a, b) => ordering === "score"
+  const rankedRows = useMemo(() => rows.filter((item) => !item.reference), [rows]);
+  const referenceRows = useMemo(() => rows.filter((item) => item.reference), [rows]);
+  const sortedRows = useMemo(() => [...rankedRows].sort((a, b) => ordering === "score"
     ? (b.score ?? -1) - (a.score ?? -1) || a.startDate.localeCompare(b.startDate)
-    : a.startDate.localeCompare(b.startDate) || (b.score ?? -1) - (a.score ?? -1)), [rows, ordering]);
+    : ordering === "ranking" ? (b.ranking ?? -1) - (a.ranking ?? -1) || a.startDate.localeCompare(b.startDate)
+    : a.startDate.localeCompare(b.startDate) || (b.ranking ?? -1) - (a.ranking ?? -1)), [rankedRows, ordering]);
+  const best = useMemo(() => [...rankedRows].filter((item) => item.ranking != null)
+    .sort((a, b) => b.ranking - a.ranking || a.startDate.localeCompare(b.startDate))[0], [rankedRows]);
   const pageCount = Math.max(1, Math.ceil(sortedRows.length / 20));
 
   return (
@@ -246,22 +259,33 @@ export default function FutureSeasonalityPage() {
         <label>{text("Trend ETF precedente", "Prior ETF trend")}<select value={trend} onChange={(e) => setTrend(e.target.value)} disabled={running}><option value="all">{text("Tutti", "All")}</option><option value="up">{text("Positivo", "Positive")}</option><option value="down">{text("Nullo o negativo", "Flat or negative")}</option></select></label>
         <label>{text("Copertura minima (%)", "Minimum coverage (%)")}<input type="number" min="50" max="100" step="1" value={coverage} onChange={(e) => setCoverage(e.target.value)} disabled={running} required /></label>
         {mode === "search" && <label>{text("Successo minimo (%)", "Minimum success (%)")}<input type="number" min="0" max="100" step="1" value={minSuccess} onChange={(e) => setMinSuccess(e.target.value)} disabled={running} required /></label>}
+        <label>{text("Rendimento medio minimo (%)", "Minimum average return (%)")}<input type="number" step="any" value={minAverage} onChange={(e) => setMinAverage(e.target.value)} placeholder={text("Nessuna soglia", "No threshold")} disabled={running} /></label>
+        <label>{text("Selezione fino all'anno", "Selection through year")}<input type="number" min="1970" max={Number(futureDate(0).slice(0, 4)) - 1} step="1" value={splitYear} onChange={(e) => setSplitYear(e.target.value)} disabled={running} required /></label>
         <div className="actions"><button type="submit" className="button primary" disabled={running}>{text("Avvia analisi", "Start analysis")}</button>{running && <button type="button" className="button" onClick={() => abortRef.current?.abort()}>{text("Interrompi", "Cancel")}</button>}</div>
       </form>
+      <p className="hint">{text("Selezione fino all'anno scelto; la verifica successiva è indipendente solo se i criteri sono fissati prima. Scegliere tra molte verifiche o ripetere tentativi la rende esplorativa. Prezzi rettificati, senza costi o tasse; non è una previsione.", "Selection ends at the chosen year; subsequent validation is independent only if criteria are fixed in advance. Choosing among many validations or repeated attempts makes it exploratory. Adjusted prices exclude costs and taxes; this is not a forecast.")}</p>
+      <details className="seasonMethod"><summary>{text("Metodologia e limiti", "Methodology and limitations")}</summary>
       <p className="hint">{text("Ricerca: intervallo massimo 93 giorni, finestre interamente comprese tra le date, durate da 5 a 60 giorni a passi di 5; mostrate al massimo le 5 migliori per ETF. Periodo esatto: usa entrambe le date selezionate.", "Search: up to 93 days; windows fall entirely inside the dates, with durations of 5–60 days in 5-day steps; up to 5 best per ETF. Exact period uses both selected dates.")}</p>
       <p className="hint">{text("La copertura confronta gli anni osservati con quelli richiesti; servono anche almeno 5 campioni nel regime scelto. Il punteggio è il successo minimo tra i soli orizzonti sufficienti: ETF con storici diversi non sono direttamente comparabili.", "Coverage compares observed and requested years; at least 5 samples in the selected regime are also required. The score is the minimum win rate across sufficient horizons only: ETFs with different histories are not directly comparable.")}</p>
+      <p className="hint">{text("Rendimento medio minimo facoltativo: la media della finestra, non annualizzata, deve raggiungere la soglia in tutti gli orizzonti sufficienti (10, 15, 20 o 30 anni), dopo i filtri regime e trend. Senza orizzonti sufficienti la finestra è esclusa; lascia vuoto per non filtrare.", "Optional minimum average return: the non-annualized window average must meet the threshold in every sufficient horizon (10, 15, 20 or 30 years), after the regime and trend filters. Windows without a sufficient horizon are excluded; leave blank to disable the filter.")}</p>
+      <p className="seasonResearchNotice">{text("Selezione, classifica, filtri e orizzonti usano solo finestre completate entro l'anno scelto, contando gli anni a ritroso da lì. Serve anche uno storico che copra l'inizio dell'orizzonte. La verifica successiva è fuori campione solo se anno, criteri e universo sono fissati prima di guardarla: ripetere tentativi ne invalida l'indipendenza. Meno di 5 casi: verifica non disponibile; anche 5 casi sono molto pochi.", "Selection, ranking, filters and horizons use only windows completed through the chosen year, counting years backward from it. History must also cover the beginning of each horizon. The subsequent test is out of sample only if year, criteria and universe are fixed before inspecting it: repeated attempts invalidate independence. Fewer than 5 cases: test unavailable; even 5 cases are very few.")}</p>
       <p className="hint">{text("Trend ETF: rendimento dalla chiusura di 20 sedute prima alla chiusura di ingresso; se mancano dati sufficienti il trend è sconosciuto. Il filtro si combina con il regime SPY e richiede almeno 5 campioni. La chiusura di ingresso è nota solo a fine seduta.", "ETF trend: return from the close 20 sessions earlier to the entry close; insufficient history means unknown trend. The filter combines with the SPY regime and requires at least 5 samples. The entry close is only known at the end of the session.")}</p>
-      <p className="seasonResearchNotice">{text("Dati Yahoo: chiusura, con adjusted close solo se la chiusura manca; dividendi non necessariamente inclusi. Bull/bear: SPY sopra/sotto SMA200 alla prima seduta della finestra, non classificazione dell'intero anno. Benchmark mancante = regime sconosciuto. La ricerca ottimizza sugli stessi dati storici e può sovrastimare i risultati; non è una previsione né consulenza.", "Yahoo prices use close, falling back to adjusted close; dividends are not necessarily included. Bull/bear: SPY above/below SMA200 at the first session of the window, not a classification of the entire year. Missing benchmark = unknown regime. Searching and scoring on the same history can overstate results; this is neither a forecast nor advice.")}</p>
+      <p className="seasonResearchNotice">{text("Dati Yahoo: solo chiusure rettificate per ETF e SPY; quotazioni rettificate mancanti escluse senza sostituirle con chiusure ordinarie. Non sono inclusi costi o tasse. Bull/bear: SPY sopra/sotto SMA200 alla prima seduta della finestra, non classificazione dell'intero anno. Benchmark mancante = regime sconosciuto. Non è una previsione né consulenza.", "Yahoo data: adjusted closes only for ETF and SPY; missing adjusted quotes are excluded, never replaced with ordinary closes. Costs and taxes are excluded. Bull/bear: SPY above/below SMA200 at the first session, not a full-year classification. Missing benchmark means unknown regime. This is neither a forecast nor advice.")}</p>
+      </details>
       {scope === "catalog" && <p className="hint">{text("Il catalogo completo richiede molte richieste Yahoo e può impiegare tempo o incontrare limiti. Interrompi arresta l'invio di nuove richieste; quelle già avviate possono continuare sul server.", "Scanning the full catalog sends many Yahoo requests and may take time or hit rate limits. Cancel stops new requests; those already started may continue on the server.")}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {running && <LoadingIndicator>{text("Analisi stagionale in corso", "Seasonality analysis in progress")}</LoadingIndicator>}
-      {progress && <p role="status">{text("Elaborati", "Processed")} {progress.done}/{progress.total} · {text("errori", "errors")}: {failures.length}{progress.mode === "search" ? ` · ${text("storico/filtri insufficienti", "insufficient history/filters")}: ${insufficient}` : ""}{progress.cancelled ? ` · ${text("interrotto", "cancelled")}` : ""}<br />{progress.mode === "search" ? text("Ricerca", "Search") : text("Periodo esatto", "Exact period")}: {progress.start} → {progress.end} · {text("regime", "regime")}: {progress.regime} · trend: {progress.trend} · {text("copertura", "coverage")}: {progress.coverage}%{progress.mode === "search" ? ` · ${text("successo minimo", "minimum win rate")}: ${progress.minSuccess}%` : ""}</p>}
+      {progress && <p role="status">{text("Elaborati", "Processed")} {progress.done}/{progress.total} · {text("errori", "errors")}: {failures.length}{progress.mode === "search" ? ` · ${text("storico/filtri insufficienti", "insufficient history/filters")}: ${insufficient}` : ""}{progress.cancelled ? ` · ${text("interrotto", "cancelled")}` : ""}<br />{progress.mode === "search" ? text("Ricerca", "Search") : text("Periodo esatto", "Exact period")}: {progress.start} → {progress.end} · {text("selezione fino al", "selection through")} {progress.splitYear} · {text("regime", "regime")}: {progress.regime} · trend: {progress.trend} · {text("copertura", "coverage")}: {progress.coverage}%{progress.mode === "search" ? ` · ${text("successo minimo", "minimum win rate")}: ${progress.minSuccess}%` : ""}{progress.minAverage !== "" ? ` · ${text("rendimento medio minimo", "minimum average return")}: ${progress.minAverage}%` : ""}</p>}
       {failures.length > 0 && <details><summary>{text("Mostra errori dei ticker", "Show ticker errors")} ({failures.length})</summary><ul>{failures.map((item) => <li key={item.ticker}>{item.ticker}: {item.message}</li>)}</ul></details>}
       {warnings.length > 0 && <details><summary className="error">{text("Benchmark SPY non disponibile", "SPY benchmark unavailable")} ({warnings.length})</summary><ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></details>}
-      <div className="seasonResultsHead"><h2>{text("Risultati", "Results")} ({rows.length})</h2><label>{text("Ordina per", "Order by")} <select value={ordering} onChange={(e) => { setOrdering(e.target.value); setPage(1); }}><option value="date">{text("Data iniziale", "Start date")}</option><option value="score">{text("Successo minimo", "Minimum success")}</option></select></label></div>
-      {!running && progress && !progress.cancelled && !rows.length && <p>{text("Nessuna finestra trovata. Verifica copertura, soglia, regime ed eventuali errori.", "No windows found. Check coverage, threshold, regime and errors.")}</p>}
+      {priceWarnings.length > 0 && <details><summary className="error">{text("Quotazioni senza chiusura rettificata escluse", "Quotes without adjusted close excluded")} ({priceWarnings.length})</summary><ul>{priceWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></details>}
+      {!running && best && <ResearchOverview item={best} lang={lang} splitYear={progress.splitYear} mode={progress.mode} />}
+      {!running && rankedRows.length > 0 && <ResearchTimeline rows={rankedRows} start={progress.start} end={progress.end} lang={lang} />}
+      {referenceRows.length > 0 && <section className="seasonOverview"><h2>{text("Liquidità · fuori classifica", "Cash equivalents · outside ranking")}</h2><p className="hint">{text("SHV e BIL sono riferimenti su titoli di Stato a breve, non segnali stagionali; prezzo e distribuzioni possono distorcere il confronto. Mostrato il periodo completo, senza le soglie di ricerca.", "SHV and BIL are short-term Treasury references, not seasonal signals; prices and distributions can distort comparisons. The full period is shown without search thresholds.")}</p>{referenceRows.map((item) => <p key={item.ticker}><strong>{item.ticker}</strong> · {item.startDate} → {item.endDate} · {text("media 10 anni", "10-year average")}: {pct(item.periods[10].average)} · N {item.periods[10].samples} {item.periods[10].sufficient ? "" : text("(storico insufficiente)", "(insufficient history)")}</p>)}</section>}
+      <div className="seasonResultsHead"><h2>{text("Risultati dettagliati", "Detailed results")} ({rankedRows.length})</h2><label>{text("Ordina per", "Order by")} <select value={ordering} onChange={(e) => { setOrdering(e.target.value); setPage(1); }}><option value="ranking">{text("Punteggio euristico", "Heuristic score")}</option><option value="date">{text("Data iniziale", "Start date")}</option><option value="score">{text("Successo minimo", "Minimum success")}</option></select></label></div>
+      {!running && progress && !progress.cancelled && !rankedRows.length && <p>{text("Nessuna finestra in classifica. Verifica copertura, soglie, regime, trend ed eventuali errori.", "No ranked windows found. Check coverage, thresholds, regime, trend and errors.")}</p>}
       {sortedRows.slice((page - 1) * 20, page * 20).map((item) => <ResearchResult key={`${item.ticker}-${item.startDate}-${item.endDate}`} item={item} lang={lang} onHistory={() => openTicker(item.ticker)} />)}
-      {rows.length > 20 && <nav className="tablePagination" aria-label={text("Pagine risultati", "Result pages")}><button className="button small" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>{text("Precedente", "Previous")}</button><span>{page} / {pageCount}</span><button className="button small" onClick={() => setPage((p) => Math.min(pageCount, p + 1))} disabled={page >= pageCount}>{text("Successiva", "Next")}</button></nav>}
+      {rankedRows.length > 20 && <nav className="tablePagination" aria-label={text("Pagine risultati", "Result pages")}><button className="button small" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>{text("Precedente", "Previous")}</button><span>{page} / {pageCount}</span><button className="button small" onClick={() => setPage((p) => Math.min(pageCount, p + 1))} disabled={page >= pageCount}>{text("Successiva", "Next")}</button></nav>}
       {modalLoading && (
         <div className="modalBackdrop">
           <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
@@ -280,6 +304,76 @@ function futureDate(offset) {
   return date.toISOString().slice(0, 10);
 }
 
+function ResearchOverview({ item, lang, splitYear, mode }) {
+  const text = (italian, english) => lang === "it" ? italian : english;
+  const years = [30, 20, 15, 10].find((year) => item.periods[year].sufficient);
+  const stats = item.periods[years];
+  const baseline = item.baseline;
+  const advantage = baseline.years >= 5 ? baseline.sampleSuccessRate - baseline.successRate : null;
+  const ratingText = {
+    green: text("Indicatori favorevoli", "Favorable indicators"),
+    yellow: text("Indicatori misti", "Mixed indicators"),
+    red: text("Indicatori deboli", "Weak indicators"),
+    unavailable: text("Verifica non disponibile", "Validation unavailable"),
+  };
+  const context = item.currentContext;
+  return <section className="seasonOverview">
+    <h2>{mode === "exact" ? text("Riepilogo del periodo esatto", "Exact period summary") : text("Finestra migliore nel campione", "Best in-sample window")} · {item.ticker}</h2>
+    <p className="seasonOverviewDates">{item.startDate} → {item.endDate}</p>
+    <p className="hint">{text("Date indicative, non sedute future garantite. Classifica e scelta fino al", "Indicative dates, not guaranteed future trading sessions. Ranking and selection through")} {splitYear}.</p>
+    <div className="seasonOverviewGrid">
+      <div><strong>{item.score.toFixed(1)}%</strong><span>{text("successo minimo", "minimum win rate")}</span></div>
+      <div><strong>{pct(stats.median)}</strong><span>{text("mediana", "median")} · {years} {text("anni", "years")}</span></div>
+      <div><strong>{pct(stats.average)}</strong><span>{text("media", "average")} · N {stats.samples}</span></div>
+      <div><strong>{pct(stats.worst)}</strong><span>{text("peggiore", "worst")} · {years} {text("anni", "years")}</span></div>
+      <div><strong>{stats.bear.successRate == null ? "–" : `${stats.bear.successRate.toFixed(1)}%`}</strong><span>bear · N {stats.bear.samples} · {text("media", "average")} {pct(stats.bear.average)} · {text("prima dei filtri", "before filters")}</span></div>
+      <div><strong>{advantage == null ? "–" : `${advantage >= 0 ? "+" : ""}${advantage.toFixed(1)} pp`}</strong><span>{text("vantaggio storico vs periodi qualsiasi", "historical advantage vs ordinary periods")}</span></div>
+    </div>
+    <p><strong className={`seasonRating ${item.rating}`}>● {ratingText[item.rating]}</strong> · {text("indicatore euristico, non è un test del caso né una probabilità di successo", "heuristic indicator, not a test against chance or a success probability")}</p>
+    <p>{text("Verifica successiva", "Subsequent validation")}: {item.holdout.available
+      ? `${item.holdout.successRate.toFixed(1)}% · ${text("mediana", "median")} ${pct(item.holdout.median)} · N ${item.holdout.samples}`
+      : `${text("non disponibile", "unavailable")} · N ${item.holdout.samples}`}</p>
+    <p>{text("Stabilità ±3 giorni", "Stability ±3 days")}: {item.stability.stable}/{item.stability.valid} {text("varianti valutabili su 48 restano entro 10 punti di successo e rispettano le soglie", "evaluable variants out of 48 stay within 10 win-rate points and meet the thresholds")}.</p>
+    <p>{text("Confronto storico", "Historical comparison")}: {baseline.years >= 5
+      ? `${baseline.horizon} ${text("anni", "years")} · ${baseline.years} ${text("anni confrontabili", "matched years")} · ${baseline.windows} ${text("periodi sovrapposti", "overlapping periods")} · ${text("successo periodi qualsiasi", "ordinary-period win rate")} ${baseline.successRate.toFixed(1)}%`
+      : text("non disponibile: meno di 5 anni confrontabili", "unavailable: fewer than 5 comparable years")}.</p>
+    <p>{text("Contesto attuale", "Current context")}: SPY {context.regime || text("sconosciuto", "unknown")} ({context.benchmarkDate || "–"}) · trend ETF {context.trend || text("sconosciuto", "unknown")} ({context.priceDate || "–"}) · {text("anni iniziali simili", "similar training years")}: N {context.similar.samples}{context.similar.samples >= 5 ? ` · ${context.similar.successRate.toFixed(1)}% · ${text("media", "average")} ${pct(context.similar.average)}` : ` · ${text("campione insufficiente", "insufficient sample")}`}.</p>
+    <details><summary>{text("Come leggere i controlli", "How to read the checks")}</summary>
+      <p className="hint">{text("La classifica usa solo gli orizzonti sufficienti: 40% successo minimo, 25% mediana minima (scala da -5% a +5%), 20% peggior risultato (da -10% a 0%), 15% campioni minimi (20 = massimo); scale limitate a 0–100. I pesi sono arbitrari e non calibrati. Semaforo descrittivo: rosso se successo minimo iniziale o successivo sotto 50%, o relativa mediana negativa; verde solo con successo iniziale e successivo ≥60%, mediane positive, almeno 10 casi successivi, vantaggio positivo su almeno 5 anni confrontabili e almeno il 70% di 24 o più varianti stabili; altrimenti giallo. Sotto 5 casi successivi è indisponibile. Il confronto con periodi qualsiasi è descrittivo, non è un test di permutazione. Non ci sono costi, intervalli di confidenza né walk-forward.", "Ranking uses sufficient horizons only: 40% minimum win rate, 25% minimum median (scale -5% to +5%), 20% worst result (-10% to 0%), 15% minimum samples (20 = maximum); scales clipped to 0–100. Weights are arbitrary and uncalibrated. Descriptive indicator: red if training or validation win rate is below 50%, or the corresponding median is negative; green only with training and validation win rates ≥60%, positive medians, at least 10 validation cases, positive advantage over at least 5 matched years and at least 70% of 24 or more stable variants; otherwise yellow. Fewer than 5 validation cases is unavailable. The ordinary-period comparison is descriptive, not a permutation test. Costs, confidence intervals and walk-forward are not included.")}</p>
+    </details>
+  </section>;
+}
+
+function ResearchTimeline({ rows, start, end, lang }) {
+  const day = 86400000;
+  const first = Date.parse(`${start}T00:00:00Z`);
+  const last = Date.parse(`${end}T00:00:00Z`);
+  const total = Math.round((last - first) / day) + 1;
+  const tickers = [...new Set(rows.map((item) => item.ticker))].sort();
+  return <section className="seasonOverview">
+    <h2>{lang === "it" ? "Mappa delle finestre" : "Window map"}</h2>
+    <p className="hint">{lang === "it" ? "Le finestre sovrapposte formano zone continue; l'intensità rappresenta il punteggio euristico più alto tra le finestre mostrate, non una probabilità. Sono mostrate solo le finestre selezionate nel campione iniziale." : "Overlapping windows form continuous zones; intensity is the highest heuristic score among displayed windows, not a probability. Only windows selected in the training sample are shown."}</p>
+    <div className="seasonTimelineDates"><span>{start}</span><span>{end}</span></div>
+    {tickers.map((ticker) => {
+      const windows = rows.filter((item) => item.ticker === ticker && item.ranking != null);
+      const cells = Array.from({ length: total }, (_, index) => {
+        const time = first + index * day;
+        const active = windows.filter((item) => Date.parse(`${item.startDate}T00:00:00Z`) <= time && Date.parse(`${item.endDate}T00:00:00Z`) >= time);
+        return active.length ? Math.max(...active.map((item) => item.ranking)) : null;
+      });
+      const segments = [];
+      cells.forEach((value, index) => {
+        if (value == null) return;
+        const previous = segments.at(-1);
+        if (previous && previous.end === index && previous.value === value) previous.end += 1;
+        else segments.push({ start: index, end: index + 1, value });
+      });
+      const description = windows.map((item) => `${item.startDate}–${item.endDate}`).join(", ");
+      return <div className="seasonTimelineRow" key={ticker}><strong>{ticker}</strong><div className="seasonTimelineTrack" role="img" aria-label={`${ticker}: ${description || (lang === "it" ? "storico insufficiente" : "insufficient history")}`}>{segments.map((segment) => <span key={segment.start} style={{ left: `${segment.start / total * 100}%`, width: `${(segment.end - segment.start) / total * 100}%`, opacity: 0.3 + segment.value / 100 * 0.7 }} />)}</div></div>;
+    })}
+  </section>;
+}
+
 function ResearchResult({ item, lang, onHistory }) {
   const text = (italian, english) => lang === "it" ? italian : english;
   const rate = (value) => value == null ? "–" : `${value.toFixed(1)}%`;
@@ -288,11 +382,12 @@ function ResearchResult({ item, lang, onHistory }) {
   return (
     <article className="seasonResult">
       <div className="seasonResultTop"><div><strong>{item.ticker}</strong>{item.name && item.name !== item.ticker ? ` — ${item.name}` : ""} · {item.startDate} → {item.endDate} · {item.durationDays} {text("giorni", "days")}</div><strong>{text("Successo minimo", "Minimum win rate")}: {rate(item.score)}</strong></div>
+      <p className="hint">{text("Punteggio euristico", "Heuristic score")}: {item.ranking == null ? "–" : item.ranking.toFixed(1)} · {text("Verifica successiva", "Subsequent validation")}: {item.holdout.available ? `${rate(item.holdout.successRate)} · ${text("mediana", "median")} ${pct(item.holdout.median)} · N ${item.holdout.samples}` : `${text("non disponibile", "unavailable")} · N ${item.holdout.samples}`}</p>
       <p className="hint">{text("Categorie indicative del catalogo", "Indicative catalog categories")}: {categories.length ? categories.map((category) => categoryLabel(category, lang)).join(" · ") : text("non disponibili", "unavailable")}</p>
       {item.qualifyingWindows != null && <small className="hint">{text("Finestre compatibili per questo ETF", "Qualifying windows for this ETF")}: {item.qualifyingWindows}</small>}
       <div className="seasonPeriodGrid">{[10, 15, 20, 30].map((years) => {
         const stats = item.periods[years];
-        return <div key={years}><strong>{years} {text("anni", "years")}</strong><span>{rate(stats.successRate)} · N {stats.samples}</span><span>{text("Rendimento medio", "Average return")}: <strong className={cls(stats.average)}>{pct(stats.average)}</strong></span><small>{text("Storico", "History")} {stats.available}/{years} · {stats.sufficient ? text("sufficiente", "sufficient") : text("insufficiente", "insufficient")}</small></div>;
+        return <div key={years}><strong>{years} {text("anni", "years")}</strong><span>{rate(stats.successRate)} · N {stats.samples}</span><span>{text("Rendimento medio", "Average return")}: <strong className={cls(stats.average)}>{pct(stats.average)}</strong></span><small>{text("Storico", "History")} {stats.available}/{years} · {stats.sufficient ? text("sufficiente", "sufficient") : text("insufficiente", "insufficient")}{!stats.fullSpan ? text(" (orizzonte non coperto)", " (horizon not covered)") : ""}</small></div>;
       })}</div>
       <details><summary>{text("Statistiche e risultati anno per anno", "Statistics and year-by-year results")}</summary>
         <p className="hint">{text("Storico disponibile", "Available history")}: {item.firstPriceDate} → {item.lastPriceDate} · {text("richiesto", "fetched")}: {new Date(item.fetchedAt).toLocaleString(lang)}</p>
@@ -308,6 +403,7 @@ function ResearchResult({ item, lang, onHistory }) {
 }
 
 function ResearchPaths({ observations, duration, lang }) {
+  const [selectedYear, setSelectedYear] = useState(null);
   const paths = observations.filter((sample) => sample.path?.length);
   if (!paths.length) return <p>{lang === "it" ? "Nessun dato disponibile per il grafico." : "No chart data available."}</p>;
   const values = paths.flatMap((sample) => sample.path.map((point) => point.returnPct));
@@ -319,14 +415,17 @@ function ResearchPaths({ observations, duration, lang }) {
   const maxDay = Math.max(duration, ...paths.map((sample) => sample.path.at(-1).day));
   const x = (day) => 55 + day / maxDay * 710;
   const y = (value) => 20 + (high - value) / (high - low) * 260;
-  const color = (index) => `hsl(${Math.round(index * 360 / paths.length)} 75% 48%)`;
+  const selected = paths.find((sample) => sample.year === selectedYear);
+  const orderedPaths = selected ? [...paths.filter((sample) => sample.year !== selectedYear), selected] : paths;
   return <div className="seasonPaths">
-    <svg viewBox="0 0 790 320" role="img" aria-label={lang === "it" ? "Rendimenti cumulati delle finestre storiche per anno" : "Cumulative returns for historical windows by year"}>
+    <p className="hint">{lang === "it" ? "Seleziona un anno per evidenziarne la curva; selezionalo di nuovo per tornare alla vista generale." : "Select a year to highlight its curve; select it again to return to the overview."}</p>
+    <p className="seasonPathsActive" aria-live="polite">{selected ? `${lang === "it" ? "In evidenza" : "Highlighted"}: ${selected.year} · ${pct(selected.returnPct)}` : (lang === "it" ? "Tutti gli anni" : "All years")}</p>
+    <svg className={selected ? "seasonPathsChart hasSelection" : "seasonPathsChart"} viewBox="0 0 790 320" role="img" aria-label={lang === "it" ? "Rendimenti cumulati delle finestre storiche per anno" : "Cumulative returns for historical windows by year"}>
       {[high, 0, low].map((value) => <g key={value}><line x1="55" x2="765" y1={y(value)} y2={y(value)} stroke="currentColor" opacity="0.25" /><text x="50" y={y(value) + 4} textAnchor="end" fill="currentColor" fontSize="11">{value.toFixed(1)}%</text></g>)}
-      {paths.map((sample, index) => <polyline key={sample.year} points={sample.path.map((point) => `${x(point.day)},${y(point.returnPct)}`).join(" ")} fill="none" stroke={color(index)} strokeWidth="2"><title>{sample.year}: {pct(sample.returnPct)}</title></polyline>)}
+      {orderedPaths.map((sample) => <polyline key={sample.year} className={sample.year === selectedYear ? "seasonPathLine active" : "seasonPathLine"} points={sample.path.map((point) => `${x(point.day)},${y(point.returnPct)}`).join(" ")} fill="none"><title>{sample.year}: {pct(sample.returnPct)}</title></polyline>)}
       <text x="55" y="302" fill="currentColor" fontSize="11">0</text><text x="765" y="302" textAnchor="end" fill="currentColor" fontSize="11">{maxDay} {lang === "it" ? "giorni" : "days"}</text>
     </svg>
-    <div className="seasonPathsLegend">{paths.map((sample, index) => <span key={sample.year}><span aria-hidden="true" style={{ backgroundColor: color(index) }} />{sample.year}: {pct(sample.returnPct)}</span>)}</div>
+    <div className="seasonPathsLegend" role="group" aria-label={lang === "it" ? "Seleziona anno" : "Select year"}>{paths.map((sample) => <button type="button" key={sample.year} aria-pressed={sample.year === selectedYear} onClick={() => setSelectedYear((year) => year === sample.year ? null : sample.year)}>{sample.year} <span>{pct(sample.returnPct)}</span></button>)}</div>
   </div>;
 }
 

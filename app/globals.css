@@ -1837,6 +1837,11 @@ select {
   line-height: 1.5;
 }
 
+.seasonMethod > summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+
 .seasonResultsHead,
 .seasonResultTop {
   display: flex;
@@ -1852,6 +1857,85 @@ select {
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--panel);
+}
+
+.seasonOverview {
+  margin: 18px 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.seasonOverview h2 {
+  margin: 0 0 10px;
+  font-size: 1.15rem;
+}
+
+.seasonOverviewDates {
+  margin: 4px 0;
+  color: var(--accent);
+  font-size: clamp(1.3rem, 3vw, 2rem);
+  font-weight: 700;
+}
+
+.seasonOverviewGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.seasonOverviewGrid > div {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.seasonOverviewGrid > div > strong {
+  font-size: 1.1rem;
+}
+
+.seasonOverviewGrid span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.seasonRating.green { color: var(--positive); }
+.seasonRating.yellow { color: var(--warning); }
+.seasonRating.red { color: var(--negative); }
+.seasonRating.unavailable { color: var(--muted); }
+
+.seasonTimelineDates {
+  display: flex;
+  justify-content: space-between;
+  margin: 12px 0 5px 5em;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.seasonTimelineRow {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.seasonTimelineTrack {
+  position: relative;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--panel-2);
+}
+
+.seasonTimelineTrack span {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background: var(--accent);
 }
 
 .seasonPeriodGrid {
@@ -1893,19 +1977,58 @@ select {
   min-width: 0;
 }
 
+.seasonPathsActive {
+  margin: 8px 0 0;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.seasonPathLine {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  opacity: 0.45;
+}
+
+.seasonPathLine.active {
+  stroke: var(--accent);
+  stroke-width: 3;
+  opacity: 1;
+}
+
+.seasonPathsChart.hasSelection .seasonPathLine:not(.active) {
+  opacity: 0.18;
+}
+
 .seasonPathsLegend {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 12px;
+  gap: 6px;
   font-size: 0.8rem;
 }
 
-.seasonPathsLegend span span {
-  display: inline-block;
-  width: 12px;
-  height: 3px;
-  margin-right: 4px;
-  vertical-align: middle;
+.seasonPathsLegend button {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  background: transparent;
+  cursor: pointer;
+}
+
+.seasonPathsLegend button span {
+  color: var(--muted);
+}
+
+.seasonPathsLegend button:hover,
+.seasonPathsLegend button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--panel-2);
+}
+
+.seasonPathsLegend button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .seasonYearChart {
