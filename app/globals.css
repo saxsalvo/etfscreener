@@ -1882,6 +1882,32 @@ select {
   margin: 12px 0;
 }
 
+.seasonPaths {
+  max-width: 900px;
+  margin: 12px 0;
+}
+
+.seasonPaths svg {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.seasonPathsLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 0.8rem;
+}
+
+.seasonPathsLegend span span {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
 .seasonYearChart {
   display: grid;
   gap: 5px;

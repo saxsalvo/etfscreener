@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { ALL_FAMOUS_ETF_TICKERS } from "../../../lib/etfs";
 import { cacheGet, cacheSet } from "../../../lib/cache";
 import { yahooFinance, withTimeout, NO_VALIDATE } from "../../../lib/yahoo";
-import { evaluateResearchWindow, parseCalendarDate, prepareResearchHistory, searchResearchWindows } from "../../../lib/seasonality-research";
+import { addResearchPaths, evaluateResearchWindow, parseCalendarDate, prepareResearchHistory, searchResearchWindows } from "../../../lib/seasonality-research";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,6 +35,7 @@ export async function GET(request) {
   const end = params.get("end");
   const mode = params.get("mode") || "search";
   const regime = params.get("regime") || "all";
+  const trend = params.get("trend") || "all";
   const coverage = Number(params.get("coverage") ?? 80);
   const minSuccess = Number(params.get("minSuccess") ?? 60);
   const today = new Date().toISOString().slice(0, 10);
@@ -43,7 +44,7 @@ export async function GET(request) {
   const now = parseCalendarDate(today);
 
   if (!ALL_FAMOUS_ETF_TICKERS.includes(ticker)) return NextResponse.json({ error: "Ticker non presente nel catalogo" }, { status: 400 });
-  if (!["exact", "search"].includes(mode) || !["all", "bull", "bear"].includes(regime) ||
+  if (!["exact", "search"].includes(mode) || !["all", "bull", "bear"].includes(regime) || !["all", "up", "down"].includes(trend) ||
       first == null || last == null || first <= now || last <= first || last > now + 366 * DAY ||
       (mode === "search" && last - first > 93 * DAY) ||
       !Number.isFinite(coverage) || coverage < 50 || coverage > 100 ||
@@ -64,18 +65,20 @@ export async function GET(request) {
     const history = prepareResearchHistory(chartResult.value.quotes, benchmarkResult.status === "fulfilled" ? benchmarkResult.value : [], today);
     if (!history.prices.length) throw new Error(`Nessun prezzo storico valido per ${ticker}`);
     if (!benchmarkError && history.benchmark.length < 200) benchmarkError = "Storico SPY insufficiente per SMA200";
-    const options = { regime, coverage, minSuccess };
+    const options = { regime, trend, coverage, minSuccess };
     const analysis = mode === "exact"
       ? { results: [evaluateResearchWindow(history, start, end, options)] }
       : searchResearchWindows(history, start, end, options);
     return NextResponse.json({
       ticker,
+      name: chartResult.value.meta?.longName || chartResult.value.meta?.shortName || null,
       asOf: today,
       fetchedAt: new Date().toISOString(),
       firstPriceDate: new Date(history.prices[0].time).toISOString().slice(0, 10),
       lastPriceDate: new Date(history.prices.at(-1).time).toISOString().slice(0, 10),
       benchmarkError,
       ...analysis,
+      results: analysis.results.map((result) => addResearchPaths(history, result)),
     });
   } catch (error) {
     return NextResponse.json({ error: error?.message || String(error) }, { status: 502 });
