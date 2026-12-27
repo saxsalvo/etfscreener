@@ -2236,7 +2236,107 @@ select {
 }
 
 .educationPage {
-  max-width: 1000px;
+  max-width: 1150px;
+}
+
+.educationHero {
+  margin: 20px 0;
+  padding: clamp(20px, 4vw, 36px);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: linear-gradient(120deg, var(--panel-2), var(--panel));
+}
+
+.educationEyebrow {
+  margin: 0 0 8px;
+  color: var(--accent-2);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.educationHero .subtitle {
+  max-width: 680px;
+  line-height: 1.6;
+}
+
+.educationHeroStats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 22px 0;
+  color: var(--muted);
+}
+
+.educationHeroStats strong {
+  color: var(--text);
+  font-size: 1.2rem;
+}
+
+.educationPath {
+  margin-top: 32px;
+}
+
+.educationIndex {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 8px;
+  margin: 20px 0 28px;
+}
+
+.educationIndex a {
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  text-decoration: none;
+}
+
+.educationIndex a:hover {
+  border-color: var(--accent);
+}
+
+.educationIndex span {
+  color: var(--accent-2);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.educationModules {
+  display: grid;
+  gap: 16px;
+}
+
+.educationModule {
+  scroll-margin-top: 20px;
+  padding: clamp(16px, 3vw, 24px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.educationModuleHeader,
+.educationQuizHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.educationModuleHeader h3,
+.educationQuizHeader h2 {
+  margin: 0;
+}
+
+.educationModuleHeader p:not(.educationEyebrow) {
+  margin: 8px 0 0;
+  color: var(--muted);
 }
 
 .educationLessons {
@@ -2265,8 +2365,86 @@ select {
   line-height: 1.5;
 }
 
+.educationModule .educationLesson {
+  background: var(--panel-2);
+}
+
 .educationQuiz {
-  margin-top: 24px;
+  scroll-margin-top: 20px;
+  margin-top: 32px;
+  padding: clamp(18px, 3vw, 28px);
+}
+
+.educationQuizHeader label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.educationQuizHeader select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 8px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.educationQuizProgress {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.educationQuiz progress {
+  width: 100%;
+  height: 8px;
+  margin-top: 12px;
+  accent-color: var(--accent-2);
+}
+
+.educationFeedback {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--warning);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.educationFeedback.correct {
+  border-left-color: var(--positive);
+}
+
+.educationFeedback p,
+.educationReviewItem p {
+  margin: 8px 0 0;
+}
+
+.educationScore {
+  color: var(--accent-2);
+  font-size: 1.8rem;
+}
+
+.educationReview {
+  margin-top: 16px;
+}
+
+.educationReview summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.educationReviewItem {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
 }
 
 .educationExample {
@@ -2294,4 +2472,13 @@ select {
   border: 1px solid var(--border);
   border-radius: 8px;
   cursor: pointer;
+}
+
+.quizOptions label.selected {
+  border-color: var(--accent);
+  background: var(--panel-2);
+}
+
+.quizOptions input {
+  accent-color: var(--accent);
 }

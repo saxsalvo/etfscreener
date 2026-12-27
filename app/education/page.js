@@ -1,20 +1,25 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { gradeAnswer, LESSONS, QUESTIONS } from "../../lib/education.js";
+import { EDUCATION_MODULES, gradeAnswer, LESSONS, QUESTIONS, quizQuestion, quizQuestionIndices } from "../../lib/education.js";
 import Navigation from "../navigation.js";
+
+function newQuiz(moduleId, indices = quizQuestionIndices(moduleId), retry = false) {
+  return { moduleId, indices, retry, index: 0, selected: null, checked: false, answers: [], finished: false };
+}
 
 export default function EducationPage() {
   const [lang, setLang] = useState("it");
   const [storageError, setStorageError] = useState("");
-  const [index, setIndex] = useState(0);
-  const [selected, setSelected] = useState(null);
-  const [checked, setChecked] = useState(false);
-  const [score, setScore] = useState(0);
-  const [finished, setFinished] = useState(false);
+  const [quiz, setQuiz] = useState(() => newQuiz("basics"));
   const text = (italian, english) => lang === "en" ? english : italian;
-  const questions = QUESTIONS[lang];
-  const question = questions[index];
+  const module = EDUCATION_MODULES.find((item) => item.id === quiz.moduleId);
+  const quizTitle = quiz.moduleId === "all" ? text("Quiz completo", "Full quiz") : module.title[lang];
+  const questionId = quiz.indices[quiz.index];
+  const question = quizQuestion(lang, questionId);
+  const currentAnswer = quiz.checked ? quiz.answers.at(-1) : null;
+  const correctCount = quiz.answers.filter((answer) => answer.correct).length;
+  const incorrect = quiz.answers.filter((answer) => !answer.correct);
 
   useEffect(() => {
     try {
@@ -30,47 +35,95 @@ export default function EducationPage() {
   }, [lang]);
 
   function verify() {
-    if (selected == null || checked) return;
-    if (gradeAnswer(question, selected)) setScore((value) => value + 1);
-    setChecked(true);
+    if (quiz.selected == null || quiz.checked) return;
+    const correct = gradeAnswer(question, quiz.selected);
+    setQuiz((current) => ({ ...current, checked: true,
+      answers: [...current.answers, { questionId, selected: current.selected, correct }] }));
   }
 
   function next() {
-    if (index === questions.length - 1) {
-      setFinished(true);
-    } else {
-      setIndex((value) => value + 1);
-      setSelected(null);
-      setChecked(false);
-    }
-  }
-
-  function restart() {
-    setIndex(0);
-    setSelected(null);
-    setChecked(false);
-    setScore(0);
-    setFinished(false);
+    setQuiz((current) => current.index === current.indices.length - 1
+      ? { ...current, finished: true }
+      : { ...current, index: current.index + 1, selected: null, checked: false });
   }
 
   return <main className="page educationPage">
     <Navigation lang={lang} active="education" />
-    <h1 className="title">{text("Formazione finanziaria", "Financial education")}</h1>
-    <p className="subtitle">{text("Concetti essenziali, spiegati in modo semplice, e un quiz per verificare ciò che hai imparato.", "Essential concepts explained simply, plus a quiz to check what you learned.")}</p>
-    <p className="seasonResearchNotice">{text("Contenuti didattici generali, non consigli di investimento. Nessuna risposta viene salvata o inviata a servizi esterni.", "General educational content, not investment advice. Answers are not saved or sent to external services.")}</p>
+    <header className="educationHero">
+      <p className="educationEyebrow">{text("Percorso di apprendimento", "Learning path")}</p>
+      <h1 className="title">{text("Formazione finanziaria", "Financial education")}</h1>
+      <p className="subtitle">{text("Parti dalle basi, impara a leggere un ETF e verifica le tue conoscenze un argomento alla volta.", "Start with the basics, learn to understand ETFs and check your knowledge one topic at a time.")}</p>
+      <div className="educationHeroStats">
+        <span><strong>{EDUCATION_MODULES.length}</strong> {text("argomenti", "topics")}</span>
+        <span><strong>{LESSONS[lang].length}</strong> {text("lezioni", "lessons")}</span>
+        <span><strong>{QUESTIONS[lang].length}</strong> {text("domande", "questions")}</span>
+      </div>
+      <a className="button primary" href="#education-path">{text("Esplora il percorso", "Explore the path")}</a>{" "}
+      <a className="button" href="#education-quiz" onClick={() => setQuiz(newQuiz("all"))}>{text("Prova il quiz completo", "Try the full quiz")}</a>
+    </header>
+    <p className="seasonResearchNotice">{text("Contenuti didattici generali, non consigli di investimento. Risposte e punteggi restano nella pagina: non vengono salvati né inviati a servizi esterni.", "General educational content, not investment advice. Answers and scores stay on this page: they are not saved or sent to external services.")}</p>
     {storageError && <p className="error" role="alert">{text("Impossibile leggere la lingua salvata", "Could not read the saved language")}: {storageError}</p>}
-    <section aria-labelledby="lessons-title"><h2 id="lessons-title">{text("Lezioni brevi", "Short lessons")}</h2><div className="educationLessons">{LESSONS[lang].map((lesson, i) => <details className="educationLesson" key={lesson.title}><summary><span>{i + 1}.</span> {lesson.title}</summary><p>{lesson.body}</p></details>)}</div></section>
+
+    <section id="education-path" className="educationPath" aria-labelledby="education-path-title">
+      <h2 id="education-path-title">{text("Scegli un argomento", "Choose a topic")}</h2>
+      <p className="hint">{text("Apri le lezioni, poi prova il quiz dedicato. Puoi seguire l'ordine proposto o partire dall'argomento che ti interessa.", "Open the lessons, then try the topic quiz. Follow the suggested order or start with any topic.")}</p>
+      <nav className="educationIndex" aria-label={text("Indice degli argomenti", "Topic index")}>
+        {EDUCATION_MODULES.map((item, index) => <a href={`#learn-${item.id}`} key={item.id}><span>{String(index + 1).padStart(2, "0")}</span>{item.title[lang]}</a>)}
+      </nav>
+      <div className="educationModules">
+        {EDUCATION_MODULES.map((item, index) => <section id={`learn-${item.id}`} className="educationModule" aria-labelledby={`title-${item.id}`} key={item.id}>
+          <div className="educationModuleHeader">
+            <div><p className="educationEyebrow">{text("Argomento", "Topic")} {String(index + 1).padStart(2, "0")}</p><h3 id={`title-${item.id}`}>{item.title[lang]}</h3><p>{item.description[lang]}</p></div>
+            <a className="button small" href="#education-quiz" onClick={() => setQuiz(newQuiz(item.id))}>{text("Fai il quiz", "Take quiz")} · {item.questions.length}</a>
+          </div>
+          <div className="educationLessons">{item.lessons.map((lessonIndex) => {
+            const lesson = LESSONS[lang][lessonIndex];
+            return <details className="educationLesson" key={lessonIndex}><summary>{lesson.title}</summary><p>{lesson.body}</p></details>;
+          })}</div>
+        </section>)}
+      </div>
+    </section>
+
     <details className="educationLesson educationExample"><summary>{text("Esempi illustrativi e controlli pratici", "Illustrative examples and practical checks")}</summary><p>{text("Tre combinazioni ipotetiche azioni / obbligazioni: 20% / 80%, 60% / 40%, 80% / 20%. Sono esempi, non portafogli consigliati; anche le obbligazioni possono perdere valore. Non includono liquidità, costi, tasse o esigenze individuali.", "Three hypothetical equity / bond combinations: 20% / 80%, 60% / 40%, 80% / 20%. These are examples, not recommended portfolios; bonds can lose value too. They exclude cash, costs, taxes and individual needs.")}</p><p>{text("Controlla indice, composizione, costi, valuta, borsa e documentazione del fondo. Prezzo di mercato, valore delle attività (NAV) e differenza tra prezzo denaro e lettera (spread) possono differire. Il trattamento fiscale dipende dalla situazione personale: verifica con un professionista.", "Check the index, holdings, costs, currency, exchange and fund documentation. Market price, net asset value (NAV) and the bid-ask spread can differ. Tax treatment depends on personal circumstances; consult a professional.")}</p></details>
-    <p className="hint">{text("Un controllo periodico può evidenziare cambiamenti nei pesi del portafoglio; eventuali modifiche possono comportare costi e conseguenze fiscali.", "Periodic reviews can reveal changes in portfolio weights; changes may involve costs and tax consequences.")}</p>
     <p className="hint">{text("Credito, debito e cicli sono temi trattati anche nel canale", "Credit, debt and cycles are also discussed on the")} <a href="https://www.youtube.com/c/principlesbyraydalio" target="_blank" rel="noreferrer">Principles by Ray Dalio</a>. {text("Le lezioni e le domande qui sono originali e non sono contenuti ufficiali del canale.", "These lessons and questions are original and are not official channel content.")}</p>
-    <section className="educationQuiz" aria-labelledby="quiz-title">
-      <h2 id="quiz-title">{text("Quiz: mettiti alla prova", "Quiz: test yourself")}</h2>
-      {finished ? <div role="status"><p>{text("Risposte corrette", "Correct answers")}: <strong>{score} / {questions.length}</strong></p><p>{text("Il punteggio serve solo a ripassare, non valuta l'idoneità a investire.", "The score is only for revision and does not assess investment suitability.")}</p><button className="button primary" onClick={restart}>{text("Ricomincia", "Try again")}</button></div> :
-        <><p>{text("Domanda", "Question")} {index + 1} / {questions.length}</p>
-          <fieldset className="quizOptions"><legend>{question.question}</legend>{question.options.map((option, optionIndex) => <label key={option}><input type="radio" name={`question-${index}`} checked={selected === optionIndex} disabled={checked} onChange={() => setSelected(optionIndex)} /> {option}</label>)}</fieldset>
-          {!checked ? <button className="button primary" disabled={selected == null} onClick={verify}>{text("Verifica risposta", "Check answer")}</button> :
-            <><p role="status" className={gradeAnswer(question, selected) ? "positive" : "negative"}><strong>{gradeAnswer(question, selected) ? text("Corretto.", "Correct.") : text("Non esatto.", "Not quite.")}</strong> {question.explanation}</p>{!gradeAnswer(question, selected) && <p>{text("Risposta corretta", "Correct answer")}: {question.options[question.answer]}</p>}<button className="button primary" onClick={next}>{index === questions.length - 1 ? text("Vedi risultato", "See result") : text("Prossima domanda", "Next question")}</button></>}
-        </>}
+
+    <section id="education-quiz" className="educationQuiz" aria-labelledby="quiz-title">
+      <div className="educationQuizHeader"><div><p className="educationEyebrow">{text("Metti alla prova le conoscenze", "Test your knowledge")}</p><h2 id="quiz-title">{text("Quiz di formazione", "Learning quizzes")}</h2></div>
+        <label>{text("Scegli il quiz", "Choose a quiz")}
+          <select value={quiz.moduleId} onChange={(event) => setQuiz(newQuiz(event.target.value))}>
+            {EDUCATION_MODULES.map((item) => <option value={item.id} key={item.id}>{item.title[lang]} · {item.questions.length}</option>)}
+            <option value="all">{text("Quiz completo", "Full quiz")} · {QUESTIONS[lang].length}</option>
+          </select>
+        </label>
+      </div>
+      <p className="hint">{text("Cambiare quiz ricomincia il tentativo. Il punteggio serve solo a ripassare, non valuta l'idoneità a investire.", "Changing quiz starts a new attempt. The score is only for revision and does not assess investment suitability.")}</p>
+      {quiz.finished ? <div className="educationQuizResult" role="status">
+        <h3>{text("Risultato", "Result")} · {quizTitle}{quiz.retry ? ` · ${text("ripasso errori", "retry missed questions")}` : ""}</h3>
+        <p><strong className="educationScore">{correctCount} / {quiz.indices.length}</strong> {text("risposte corrette", "correct answers")}</p>
+        <p>{incorrect.length ? text("Ripassa le risposte da rivedere oppure riprova solo queste domande.", "Review your missed answers or retry only those questions.") : text("Hai completato il quiz senza errori in questo tentativo.", "You completed this attempt without errors.")}</p>
+        <div className="actions"><button type="button" className="button primary" onClick={() => setQuiz(newQuiz(quiz.moduleId))}>{text("Ricomincia il quiz", "Restart quiz")}</button>
+          {incorrect.length > 0 && <button type="button" className="button" onClick={() => setQuiz(newQuiz(quiz.moduleId, incorrect.map((answer) => answer.questionId), true))}>{text("Riprova gli errori", "Retry missed questions")} · {incorrect.length}</button>}</div>
+        {incorrect.length > 0 && <details className="educationReview"><summary>{text("Rivedi le risposte da ripassare", "Review missed answers")}</summary>
+          {incorrect.map((answer) => {
+            const item = quizQuestion(lang, answer.questionId);
+            return <div className="educationReviewItem" key={answer.questionId}><strong>{item.question}</strong>
+              <p>{text("La tua risposta", "Your answer")}: {item.options[answer.selected]}</p>
+              <p>{text("Risposta corretta", "Correct answer")}: {item.options[item.answer]}</p>
+              <p>{text("Perché", "Why")}: {item.explanation}</p></div>;
+          })}
+        </details>}
+      </div> : <>
+        <div className="educationQuizProgress"><strong>{quizTitle}{quiz.retry ? ` · ${text("ripasso errori", "retry missed questions")}` : ""}</strong><span>{text("Domanda", "Question")} {quiz.index + 1} / {quiz.indices.length}</span></div>
+        <progress value={quiz.index + Number(quiz.checked)} max={quiz.indices.length} aria-label={text("Avanzamento quiz", "Quiz progress")} />
+        <fieldset className="quizOptions"><legend>{question.question}</legend>{question.options.map((option, optionIndex) => <label key={optionIndex} className={quiz.selected === optionIndex ? "selected" : undefined}><input type="radio" name={`question-${questionId}`} checked={quiz.selected === optionIndex} disabled={quiz.checked} onChange={() => setQuiz((current) => ({ ...current, selected: optionIndex }))} /><span>{option}</span></label>)}</fieldset>
+        {!quiz.checked ? <button type="button" className="button primary" disabled={quiz.selected == null} onClick={verify}>{text("Verifica risposta", "Check answer")}</button> :
+          <><div className={`educationFeedback ${currentAnswer.correct ? "correct" : "incorrect"}`} role="status">
+            <strong>{currentAnswer.correct ? text("Risposta corretta", "Correct answer") : text("Risposta da rivedere", "Answer to review")}</strong>
+            <p><b>{text("La tua risposta", "Your answer")}:</b> {question.options[quiz.selected]}</p>
+            {!currentAnswer.correct && <p><b>{text("Risposta corretta", "Correct answer")}:</b> {question.options[question.answer]}</p>}
+            <p><b>{text("Perché", "Why")}:</b> {question.explanation}</p>
+          </div><button type="button" className="button primary" onClick={next}>{quiz.index === quiz.indices.length - 1 ? text("Vedi risultato", "See result") : text("Prossima domanda", "Next question")}</button></>}
+      </>}
     </section>
   </main>;
 }

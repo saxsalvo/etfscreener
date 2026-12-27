@@ -95,7 +95,7 @@ Optional in-app watchlist alerts on the Markets page use configurable thresholds
 
 ## Financial education
 
-The **Learn** page contains short original lessons on investing, diversification, inflation, rates, debt, cycles and costs, followed by a ten-question quiz with explanations. Quiz answers are kept only in the current page state and are not saved or sent to external services. The page links to Ray Dalio's public channel for further exploration; the lessons and quiz are original and not official channel content.
+The **Learn** page organizes original bilingual lessons into nine topics, including dedicated ETF sections on index composition, active and passive management, replication, accumulating and distributing classes, TER, liquidity, currency risk and fund documentation. Other topics cover investing, diversification, inflation, bonds, behavior and interpreting data. Each topic has its own quiz; a full quiz combines all questions. Feedback shows the selected and correct answers with an explanation, and the final review can retry missed questions. Switching quizzes starts a new attempt. Answers and scores remain in page state and are not saved or sent to external services. The material is educational, not investment or tax advice. The page links to Ray Dalio's public channel for further exploration; the lessons and quizzes are original and not official channel content.
 
 ## Relative strength and rotation
 
