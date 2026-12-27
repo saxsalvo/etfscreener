@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Button } from "../../components/ui/button.js";
+import { Card } from "../../components/ui/card.js";
 import { EDUCATION_MODULES, gradeAnswer, LESSONS, QUESTIONS, quizQuestion, quizQuestionIndices } from "../../lib/education.js";
 import Navigation from "../navigation.js";
+import "./education.css";
 
 function newQuiz(moduleId, indices = quizQuestionIndices(moduleId), retry = false) {
   return { moduleId, indices, retry, index: 0, selected: null, checked: false, answers: [], finished: false };
@@ -48,7 +51,7 @@ export default function EducationPage() {
       : { ...current, index: current.index + 1, selected: null, checked: false });
   }
 
-  return <main className="page educationPage">
+  return <main className="page educationPage educationPilot">
     <Navigation lang={lang} active="education" />
     <header className="educationHero">
       <p className="educationEyebrow">{text("Percorso di apprendimento", "Learning path")}</p>
@@ -65,6 +68,18 @@ export default function EducationPage() {
     <p className="seasonResearchNotice">{text("Contenuti didattici generali, non consigli di investimento. Risposte e punteggi restano nella pagina: non vengono salvati né inviati a servizi esterni.", "General educational content, not investment advice. Answers and scores stay on this page: they are not saved or sent to external services.")}</p>
     {storageError && <p className="error" role="alert">{text("Impossibile leggere la lingua salvata", "Could not read the saved language")}: {storageError}</p>}
 
+    <div className="educationPilotLayout">
+    <aside className="educationPilotSidebar">
+      <Card className="educationPilotSidebarCard">
+        <details open>
+          <summary>{text("Indice degli argomenti", "Topic index")}</summary>
+          <nav className="educationIndex" aria-label={text("Indice degli argomenti", "Topic index")}>
+            {EDUCATION_MODULES.map((item, index) => <a href={`#learn-${item.id}`} key={item.id}><span>{String(index + 1).padStart(2, "0")}</span>{item.title[lang]}</a>)}
+          </nav>
+        </details>
+      </Card>
+    </aside>
+    <div className="educationPilotContent">
     <details className="educationLesson">
       <summary>{text("Guida rapida: chiedi un concetto", "Quick guide: explore a concept")}</summary>
       <p>{text("È una guida locale con risposte predefinite, non un'AI generativa. Non riceve dati del portafoglio e non sceglie ETF.", "This is a local guide with predefined answers, not generative AI. It receives no portfolio data and does not choose ETFs.")}</p>
@@ -79,11 +94,9 @@ export default function EducationPage() {
     <section id="education-path" className="educationPath" aria-labelledby="education-path-title">
       <h2 id="education-path-title">{text("Scegli un argomento", "Choose a topic")}</h2>
       <p className="hint">{text("Apri le lezioni, poi prova il quiz dedicato. Puoi seguire l'ordine proposto o partire dall'argomento che ti interessa.", "Open the lessons, then try the topic quiz. Follow the suggested order or start with any topic.")}</p>
-      <nav className="educationIndex" aria-label={text("Indice degli argomenti", "Topic index")}>
-        {EDUCATION_MODULES.map((item, index) => <a href={`#learn-${item.id}`} key={item.id}><span>{String(index + 1).padStart(2, "0")}</span>{item.title[lang]}</a>)}
-      </nav>
       <div className="educationModules">
-        {EDUCATION_MODULES.map((item, index) => <section id={`learn-${item.id}`} className="educationModule" aria-labelledby={`title-${item.id}`} key={item.id}>
+        {EDUCATION_MODULES.map((item, index) => <section id={`learn-${item.id}`} className="educationModuleShell" aria-labelledby={`title-${item.id}`} key={item.id}>
+          <Card className="educationModule">
           <div className="educationModuleHeader">
             <div><p className="educationEyebrow">{text("Argomento", "Topic")} {String(index + 1).padStart(2, "0")}</p><h3 id={`title-${item.id}`}>{item.title[lang]}</h3><p>{item.description[lang]}</p></div>
             <a className="button small" href="#education-quiz" onClick={() => setQuiz(newQuiz(item.id))}>{text("Fai il quiz", "Take quiz")} · {item.questions.length}</a>
@@ -92,6 +105,7 @@ export default function EducationPage() {
             const lesson = LESSONS[lang][lessonIndex];
             return <details className="educationLesson" key={lessonIndex}><summary>{lesson.title}</summary><p>{lesson.body}</p></details>;
           })}</div>
+          </Card>
         </section>)}
       </div>
     </section>
@@ -113,8 +127,8 @@ export default function EducationPage() {
         <h3>{text("Risultato", "Result")} · {quizTitle}{quiz.retry ? ` · ${text("ripasso errori", "retry missed questions")}` : ""}</h3>
         <p><strong className="educationScore">{correctCount} / {quiz.indices.length}</strong> {text("risposte corrette", "correct answers")}</p>
         <p>{incorrect.length ? text("Ripassa le risposte da rivedere oppure riprova solo queste domande.", "Review your missed answers or retry only those questions.") : text("Hai completato il quiz senza errori in questo tentativo.", "You completed this attempt without errors.")}</p>
-        <div className="actions"><button type="button" className="button primary" onClick={() => setQuiz(newQuiz(quiz.moduleId))}>{text("Ricomincia il quiz", "Restart quiz")}</button>
-          {incorrect.length > 0 && <button type="button" className="button" onClick={() => setQuiz(newQuiz(quiz.moduleId, incorrect.map((answer) => answer.questionId), true))}>{text("Riprova gli errori", "Retry missed questions")} · {incorrect.length}</button>}</div>
+        <div className="actions"><Button type="button" onClick={() => setQuiz(newQuiz(quiz.moduleId))}>{text("Ricomincia il quiz", "Restart quiz")}</Button>
+          {incorrect.length > 0 && <Button type="button" variant="outline" onClick={() => setQuiz(newQuiz(quiz.moduleId, incorrect.map((answer) => answer.questionId), true))}>{text("Riprova gli errori", "Retry missed questions")} · {incorrect.length}</Button>}</div>
         {incorrect.length > 0 && <details className="educationReview"><summary>{text("Rivedi le risposte da ripassare", "Review missed answers")}</summary>
           {incorrect.map((answer) => {
             const item = quizQuestion(lang, answer.questionId);
@@ -128,14 +142,16 @@ export default function EducationPage() {
         <div className="educationQuizProgress"><strong>{quizTitle}{quiz.retry ? ` · ${text("ripasso errori", "retry missed questions")}` : ""}</strong><span>{text("Domanda", "Question")} {quiz.index + 1} / {quiz.indices.length}</span></div>
         <progress value={quiz.index + Number(quiz.checked)} max={quiz.indices.length} aria-label={text("Avanzamento quiz", "Quiz progress")} />
         <fieldset className="quizOptions"><legend>{question.question}</legend>{question.options.map((option, optionIndex) => <label key={optionIndex} className={quiz.selected === optionIndex ? "selected" : undefined}><input type="radio" name={`question-${questionId}`} checked={quiz.selected === optionIndex} disabled={quiz.checked} onChange={() => setQuiz((current) => ({ ...current, selected: optionIndex }))} /><span>{option}</span></label>)}</fieldset>
-        {!quiz.checked ? <button type="button" className="button primary" disabled={quiz.selected == null} onClick={verify}>{text("Verifica risposta", "Check answer")}</button> :
+        {!quiz.checked ? <Button type="button" disabled={quiz.selected == null} onClick={verify}>{text("Verifica risposta", "Check answer")}</Button> :
           <><div className={`educationFeedback ${currentAnswer.correct ? "correct" : "incorrect"}`} role="status">
             <strong>{currentAnswer.correct ? text("Risposta corretta", "Correct answer") : text("Risposta da rivedere", "Answer to review")}</strong>
             <p><b>{text("La tua risposta", "Your answer")}:</b> {question.options[quiz.selected]}</p>
             {!currentAnswer.correct && <p><b>{text("Risposta corretta", "Correct answer")}:</b> {question.options[question.answer]}</p>}
             <p><b>{text("Perché", "Why")}:</b> {question.explanation}</p>
-          </div><button type="button" className="button primary" onClick={next}>{quiz.index === quiz.indices.length - 1 ? text("Vedi risultato", "See result") : text("Prossima domanda", "Next question")}</button></>}
+          </div><Button type="button" onClick={next}>{quiz.index === quiz.indices.length - 1 ? text("Vedi risultato", "See result") : text("Prossima domanda", "Next question")}</Button></>}
       </>}
     </section>
+    </div>
+    </div>
   </main>;
 }
