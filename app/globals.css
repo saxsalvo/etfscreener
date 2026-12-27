@@ -813,6 +813,58 @@ select {
   vertical-align: top;
 }
 
+.table th.screenerSticky,
+.table td.screenerSticky {
+  position: sticky;
+  left: 0;
+  background: #1b2b42;
+  z-index: 1;
+}
+
+.table th.screenerSticky {
+  z-index: 4;
+  background: #23334c;
+}
+
+.fundDetailButton {
+  display: block;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fundDetailButton:hover,
+.fundDetailButton:focus-visible {
+  text-decoration: underline;
+}
+
+.screenerSticky small,
+.screenerSubtext {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.screenerFiltersActive {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.screenerSearch h2 {
+  margin-bottom: 4px;
+}
+
 .table tbody tr:hover,
 .miniTable tbody tr:hover {
   background: rgba(73, 121, 174, 0.13);

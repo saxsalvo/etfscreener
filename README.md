@@ -1,6 +1,6 @@
 # ETF Performance Screener
 
-ETF Performance Screener is a personal Next.js research dashboard for comparing ETFs with Yahoo Finance market data. It combines technical indicators, long-term risk context, seasonal analysis, profile-based status ratings, a local watchlist, and a relative market-rotation dashboard.
+ETF Performance Screener is a personal Next.js research dashboard for comparing ETFs with Yahoo Finance market data. It combines technical indicators, long-term risk context, seasonal analysis, a local watchlist, and a relative market-rotation dashboard.
 
 The application is for education and personal research. It is not investment advice, a brokerage service, or a source of certified fund-flow data.
 
@@ -8,19 +8,21 @@ The application is for education and personal research. It is not investment adv
 
 - Screens a curated ETF universe by ticker, name, category, AUM, TER, and per-column numeric or categorical filters.
 - Sorts all available columns and lets users choose the visible table columns.
-- Saves the watchlist and personal notes locally, with CSV/JSON import and export; the investment profile uses a technical browser cookie.
+- Saves the watchlist and personal notes locally, with CSV/JSON import and export.
 - Opens TradingView charts using exchange-aware links for supported Yahoo ticker suffixes.
 - Provides a separate seasonality lab for future windows, exact periods and historical market regimes.
 - Separates the screener, market overview, seasonality lab, and a financial-education page with an original quiz.
 - Shows a plain-language market overview, optional watchlist alerts, and educational portfolio examples.
-- Provides a simple/quant column view, explainable indicators, historical comparison, PAC projection, and contribution-based rebalancing.
+- Provides simple/expert views, explainable indicators, historical comparison, PAC projection, and contribution-based rebalancing.
 - Offers a local-only questionnaire and declared-position review on the Portfolio page.
 
 ## Metrics
 
 Market calculations use Yahoo Finance close when available, falling back to adjusted close. Returns and comparisons therefore do not necessarily include dividends and can differ from total-return charts.
 
-The simple view includes available TER, listing currency, 52-week drawdown and a concise technical context. Seasonality is available on its dedicated page. Replication method, distribution policy, hedging and ETN classifications are not available in the existing feed. The known-leveraged exclusion uses catalog categories only and can miss instruments. Example filter presets are transparent screening criteria, not personalized recommendations.
+The default simple view shows name, indicative exposure, trend, one-year return, recent volatility and annual cost (including the illustrative cost on EUR 10,000). Expert view exposes technical columns. Instruments are ranked within separate equity, bond, physical-gold, cash/very-short-bond, currency and other groups; classification is incomplete, and unknown instruments appear under Other. The leveraged exclusion uses known catalog categories only. Replication, distribution, hedging and ETN classifications are not available in the feed.
+
+Listings are grouped only by a checksum-valid provider ISIN or a small verified share-class mapping. A provider ISIN conflicting with a known mapping prevents grouping. Filters and search are applied to listings before grouping; the first matching listing supplies the displayed values, and alternative matching listings can be selected in the details. Prices, currencies and volume are never combined. Search or watchlist filtering can therefore leave a single listing visible.
 
 The table renders 50 results per page by default to keep interactions responsive; page size can be changed or set to all. Filters and sorting operate on the full matching set, not just the current page. The filtered set can be passed to the seasonality page.
 Catalog categories have localized, human-readable labels; underlying category keys and previously saved filter selections remain unchanged. The categories are overlapping catalog labels rather than verified fund classifications.
@@ -33,7 +35,7 @@ Catalog categories have localized, human-readable labels; underlying category ke
 - `Dist SMA20`: $((Price / SMA20) - 1) * 100$.
 - `RVOL`: current volume divided by average 20-session volume.
 - `Vol 20D`: annualized standard deviation of 20 daily returns.
-- `1D`, `3D`, `1W`, `1M`, `1Y`, `3Y`, `5Y`, `10Y`: cumulative adjusted-close returns.
+- `1D`, `3D`, `1W`, `1M`, `1Y`, `3Y`, `5Y`, `10Y`: cumulative returns from the screener's available price history; dividends are not guaranteed to be included.
 
 ### Long-term structure and risk
 
@@ -45,33 +47,15 @@ Catalog categories have localized, human-readable labels; underlying category ke
 - `Max DD 52W`: worst peak-to-trough drawdown observed inside the last 52 weeks.
 - `AUM`: assets under management reported by the provider when available.
 
-Click a column label for its short description. `Visiona metriche` opens formula, purpose, and example cards for every metric.
+Click a column label for its short description and a fund name for listing-specific details.
 
-## Trend, Score, and Status dialogs
+## Trend strength
 
-The Trend badge opens a row-specific dialog. It lists price, SMA20, SMA50, and SMA200 and evaluates the exact rules:
-
-- Strong: $Price > SMA20 > SMA50 > SMA200$
-- Weak: $Price \le SMA20$, $Price \le SMA50$, and $SMA20 \le SMA50$
-- Neutral: every other combination
-
-The Score badge opens a row-specific scorecard. It shows each backend component and its contribution: price/SMA20, SMA alignment, RSI, positive sessions, RVOL, volatility, SMA20 distance, and fund-quality points. Score is capped at 100 and does not include seasonality.
-
-The Status badge opens a detailed rating dialog. It shows the active profile, score thresholds, actual metric values, each profile rule, contribution, SMA50/200 regime, last cross date, and recent-cross warning.
-
-## Term profiles
-
-The `Term` button controls how `Strong Buy`, `Buy`, `Hold`, and `Sell` are calculated.
-
-- `Long term` uses Dist SMA200, SMA50/200 regime, drawdown from ATH, 52-week range position, 1-year return, and fund quality.
-- `Short term` uses trend, RSI, positive 20-day sessions, Dist SMA20, RVOL, 20-day volatility, and 1-month return.
-- `Custom` lets the user choose from all supported trend, momentum, risk, return, and long-term inputs.
-
-The normalized status score maps to Strong Buy at $\ge 75$, Buy at $\ge 55$, Hold at $\ge 35$, and Sell below 35.
+The screener uses one descriptive indicator: 100 times the number of the 20-, 50- and 200-session moving averages below the current price, divided by three and rounded. Above all three is “positive”, at or below all three is “weak”, and other combinations are “neutral”. If any input is missing, the indicator is unavailable. Even very small changes can yield 100; it is not a measure of return, risk or future performance, and is not investment advice. The API's legacy score and status remain available for other consumers but are not displayed as screener ratings.
 
 ## Watchlist
 
-Use the star beside a ticker to add or remove it from the watchlist. The `Solo watchlist` control in the filters panel shows only saved ETFs. The watchlist is saved in browser local storage, migrating the previous `etf_watchlist` cookie on first use. Notes are also local. CSV/JSON import merges catalog tickers and replaces notes for imported tickers; exports contain the notes, so handle them as personal files.
+Use a fund's details or the expert view star to add or remove its selected listing from the watchlist. The `Solo watchlist` control in the filters panel shows only saved listings. The watchlist is saved in browser local storage, migrating the previous `etf_watchlist` cookie on first use. Notes are also local. CSV/JSON import merges catalog tickers and replaces notes for imported tickers; exports contain the notes, so handle them as personal files.
 
 The data-status panel shows request times, failed tickers, and the latest session and retrieval time when available. A failed request does not prove a delisting. The seasonality page can analyze the local watchlist on request.
 
