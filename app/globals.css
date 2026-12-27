@@ -817,13 +817,17 @@ select {
 .table td.screenerSticky {
   position: sticky;
   left: 0;
-  background: #1b2b42;
+  background: var(--panel);
   z-index: 1;
 }
 
 .table th.screenerSticky {
   z-index: 4;
-  background: #23334c;
+  background: var(--panel-3);
+}
+
+.table tbody tr:hover td.screenerSticky {
+  background: var(--panel-2);
 }
 
 .fundDetailButton {
