@@ -17,7 +17,7 @@ const LABELS = {
     add: "Aggiungi asset", remove: "Rimuovi",
     rebalanceNote: "Inserisci valori nella stessa valuta e obiettivi che sommano a 100%. Non considera costi, imposte o quote frazionarie.",
     compare: "Confronto storico", tickers: "Da 2 a 4 ticker del catalogo, separati da virgola", load: "Confronta",
-    compareNote: "Chiusure rettificate Yahoo nelle date comuni, nella valuta di quotazione, senza conversione. Le rettifiche dipendono da Yahoo; non includono imposte o costi di negoziazione. Il passato non prevede il futuro.",
+    compareNote: "Chiusure rettificate Yahoo nelle date comuni. In euro si usano cambi BCE contemporanei, indicativi; un cambio mancante blocca il confronto. Esclusi imposte e costi di negoziazione. Il passato non prevede il futuro.",
     period: "Intervallo comune", drawdown: "Drawdown massimo", monthlyDistribution: "Mesi negativi / osservati", monthlyRange: "Mensile min / mediana / max", final: "Base 100 finale",
     ter: "Costo TER ipotetico", terNote: "Stima su capitale iniziale 10.000, rendimento lordo zero e TER invariato, senza versamenti; non sommare ai rendimenti storici perché può essere già incorporato nel prezzo.",
     invalid: "Controlla i valori inseriti: devono essere numerici e rispettare i limiti indicati.", error: "Errore", close: "Chiudi",
@@ -33,7 +33,7 @@ const LABELS = {
     add: "Add asset", remove: "Remove",
     rebalanceNote: "Use values in the same currency and targets summing to 100%. Excludes costs, taxes and fractional shares.",
     compare: "Historical comparison", tickers: "2 to 4 catalog tickers, separated by commas", load: "Compare",
-    compareNote: "Yahoo adjusted closes on common dates, in listing currencies without conversion. Adjustments depend on Yahoo; taxes and trading costs are excluded. Past performance does not predict the future.",
+    compareNote: "Yahoo adjusted closes on common dates. EUR conversion uses indicative historical ECB rates; missing rates prevent comparison. Taxes and trading costs are excluded. Past performance does not predict the future.",
     period: "Common period", drawdown: "Maximum drawdown", monthlyDistribution: "Negative / observed months", monthlyRange: "Monthly min / median / max", final: "Final base 100",
     ter: "Hypothetical TER cost", terNote: "Estimate on 10,000 initial capital, zero gross return and constant TER, without contributions; do not add to historical returns because fees may already be reflected in prices.",
     invalid: "Check the inputs: values must be numeric and within the stated limits.", error: "Error", close: "Close",
@@ -54,6 +54,7 @@ export default function PortfolioTools({ rows, lang, onClose }) {
   const [rebalance, setRebalance] = useState(null);
   const [rebalanceError, setRebalanceError] = useState("");
   const [tickers, setTickers] = useState("VT, BND");
+  const [comparisonCurrency, setComparisonCurrency] = useState("original");
   const [comparison, setComparison] = useState(null);
   const [comparisonError, setComparisonError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -100,7 +101,14 @@ export default function PortfolioTools({ rows, lang, onClose }) {
         if (!response.ok) throw new Error(`${ticker}: ${data.error || response.status}`);
         return data;
       }));
-      setComparison(compareHistories(histories));
+      let rates = [];
+      if (comparisonCurrency === "EUR") {
+        const response = await fetch("/api/portfolio-rates", { cache: "no-store" });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        rates = data.rates;
+      }
+      setComparison(compareHistories(histories, { currency: comparisonCurrency, rates }));
     } catch (error) {
       setComparisonError(error.message);
     } finally {
@@ -149,7 +157,7 @@ export default function PortfolioTools({ rows, lang, onClose }) {
         <details>
           <summary>{t.compare}</summary>
           <p className="hint">{t.compareNote}</p>
-          <form className="toolFields" onSubmit={loadComparison}><label>{t.tickers}<input value={tickers} disabled={loading} onChange={(event) => { setTickers(event.target.value); setComparison(null); }} /></label><button className="button" type="submit" disabled={loading}>{loading ? "..." : t.load}</button></form>
+          <form className="toolFields" onSubmit={loadComparison}><label>{t.tickers}<input value={tickers} disabled={loading} onChange={(event) => { setTickers(event.target.value); setComparison(null); }} /></label><label>{lang === "it" ? "Valuta del confronto" : "Comparison currency"}<select value={comparisonCurrency} disabled={loading} onChange={(event) => { setComparisonCurrency(event.target.value); setComparison(null); }}><option value="original">{lang === "it" ? "Valuta di quotazione" : "Listing currency"}</option><option value="EUR">EUR</option></select></label><button className="button" type="submit" disabled={loading}>{loading ? "..." : t.load}</button></form>
           {comparisonError && <p className="error" role="alert">{t.error}: {comparisonError}</p>}
           {comparison && <>
             <h3>{lang === "it" ? "Confronto guidato dei fondi" : "Guided fund comparison"}</h3>
@@ -165,12 +173,13 @@ export default function PortfolioTools({ rows, lang, onClose }) {
                   <th scope="row">{item.ticker}<small className="screenerSubtext">{row?.name || unavailable}</small></th>
                   <td>{groups[facts.group]}</td>
                   <td>{facts.distribution === "accumulation" ? (lang === "it" ? "Accumulazione, da verificare" : "Accumulating, verify") : unavailable}</td>
-                  <td>{unavailable}</td><td>{Number.isFinite(row?.ter) ? `${number(row.ter)}%` : unavailable}</td><td>{item.currency || unavailable}</td>
+                  <td>{unavailable}</td><td>{Number.isFinite(row?.ter) ? `${number(row.ter)}%` : unavailable}</td><td>{item.listingCurrency || unavailable}</td>
                   <td>Yahoo · {row?.fetchedAt ? new Date(row.fetchedAt).toLocaleString(lang === "it" ? "it-IT" : "en-US") : unavailable}{facts.source && <> · <a href={facts.source} target="_blank" rel="noreferrer">{lang === "it" ? "Scheda fondo" : "Fund factsheet"}</a> ({lang === "it" ? "data verifica non disponibile" : "verification date unavailable"})</>}</td>
                 </tr>;
               })}</tbody>
             </table></div>
             <p>{t.period}: {comparison[0].dates[0]} — {comparison[0].dates.at(-1)}</p>
+            <p className="hint">{comparison.map((item) => `${item.ticker}: ${item.archive ? `#${item.archive.id} · ${item.archive.fetchedAt}` : (lang === "it" ? "archivio non disponibile" : "archive unavailable")}`).join(" | ")}. {lang === "it" ? "Gli snapshot restano invariati fino all'aggiornamento esplicito." : "Snapshots remain unchanged until explicitly updated."}</p>
             <svg className="comparisonChart" viewBox="0 0 600 200" role="img" aria-label={`${t.compare}: ${tickers}`}>
               {comparison.map((item, index) => {
                 const step = Math.max(1, Math.ceil(item.normalized.length / 300));

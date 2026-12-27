@@ -167,7 +167,7 @@ export default function PortfolioLedger({ lang, onDirtyChange }) {
       let rates = data.transactions.some((item) => item.currency !== "EUR") ? (await get("/api/portfolio-rates", "BCE")).rates : [];
       const analysis = evaluateLedger(data, byTicker, rates, today());
       if (revision.current !== currentRevision) throw new Error(lang === "it" ? "Il registro è cambiato durante il calcolo; riprova." : "The ledger changed during calculation; try again.");
-      setResult(analysis);
+      setResult({ ...analysis, archives: histories.map(([ticker, history]) => ({ ticker, archive: history.archive })) });
       if (compareBenchmark && analysis.twrStart) {
         try {
           const reference = byTicker.SPY || await get("/api/history?ticker=SPY", "SPY");
@@ -190,6 +190,8 @@ export default function PortfolioLedger({ lang, onDirtyChange }) {
 
   return <section className="portfolioSection" aria-labelledby="ledger-title">
     <h2 id="ledger-title">{t.title}</h2><p>{t.intro}</p>
+    <p className="hint">{lang === "it" ? "Le quotazioni provengono dall'archivio locale e possono essere meno recenti: aggiornalo esplicitamente prima del calcolo." : "Prices come from the local archive and may be stale: explicitly refresh it before calculation."}</p>
+    {result?.archives?.length > 0 && <p className="hint">{result.archives.map(({ ticker, archive }) => `${ticker}: ${archive ? `#${archive.id} · ${archive.fetchedAt}` : "—"}`).join(" | ")}</p>}
     <form className="portfolioActions" onSubmit={addAccount}>
       <label>{t.accountName} <input required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} /></label>
       <button className="button" type="submit">{t.addAccount}</button>

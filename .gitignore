@@ -56,6 +56,7 @@ coverage/
 # pnpm-lock.yaml
 
 # Optional: local data folders
+.data/
 /tmp/
 /temp/
 

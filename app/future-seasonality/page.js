@@ -5,6 +5,7 @@ import { ALL_FAMOUS_ETF_TICKERS, getTickerCategories } from "../../lib/etfs";
 import { categoryLabel } from "../../lib/category-labels";
 import { buildResearchTimeline, compareResearchCandidates, parseCalendarDate, researchFunnel, researchQualityIssue } from "../../lib/seasonality-research";
 import { researchAdmissionReason, researchAssessment, researchNotice, researchTheme } from "../../lib/seasonality-notices";
+import { validRegistrationOutcome, validateRegistrations } from "../../lib/local-backup";
 import Navigation from "../navigation.js";
 import LoadingIndicator from "../loading-indicator.js";
 
@@ -168,8 +169,7 @@ export default function FutureSeasonalityPage() {
       const saved = localStorage.getItem(REGISTRATIONS_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (!Array.isArray(parsed) || parsed.some((item) => !item || typeof item.ticker !== "string" || typeof item.startDate !== "string" || typeof item.endDate !== "string" || typeof item.registeredAt !== "string")) throw new Error("Registrazioni non valide");
-        if (parsed.some((item) => item.outcome != null && !validRegistrationOutcome(item.outcome))) throw new Error("Esiti registrati non validi");
+        validateRegistrations(parsed);
         registrationsRef.current = parsed;
         setRegistrations(parsed);
       }
@@ -250,7 +250,7 @@ export default function FutureSeasonalityPage() {
           if (data.benchmarkError) setWarnings((current) => [...current, `${ticker}: ${data.benchmarkError}`]);
           if (data.missingAdjusted || data.missingBenchmarkAdjusted) setPriceWarnings((current) => [...current, `${ticker}: ETF ${data.missingAdjusted}, SPY ${data.missingBenchmarkAdjusted}`]);
           if (!reference && mode === "search" && !data.eligibleWindows && data.quality?.status !== "invalid") setInsufficient((current) => current + 1);
-          const newRows = results.map((result) => ({ ticker, reference, name: data.name, ...result, snapshotId, qualifyingWindows: data.qualifyingWindows, firstPriceDate: data.firstPriceDate, lastPriceDate: data.lastPriceDate, fetchedAt: data.fetchedAt }));
+          const newRows = results.map((result) => ({ ticker, reference, name: data.name, ...result, snapshotId, qualifyingWindows: data.qualifyingWindows, firstPriceDate: data.firstPriceDate, lastPriceDate: data.lastPriceDate, fetchedAt: data.fetchedAt, archive: data.archive, benchmarkArchive: data.benchmarkArchive }));
           collected.push(...newRows);
           setRows((current) => [...current, ...newRows]);
           setReports((current) => [...current, { ...metadata, ticker, resultCount: results.length }]);
@@ -346,10 +346,10 @@ export default function FutureSeasonalityPage() {
   function saveRegistrationOutcome(item, index, data) {
     if (data.ticker !== item.ticker || data.startDate !== item.startDate || data.endDate !== item.endDate || data.costPct !== Number(item.parameters?.costPct ?? 0)) throw new Error(text("La risposta non corrisponde alla registrazione", "Response does not match the registration"));
     const outcome = { entryDate: data.entryDate, exitDate: data.exitDate, returnPct: data.returnPct,
-      missingAdjusted: data.missingAdjusted, asOf: data.asOf, checkedAt: new Date().toISOString() };
+      missingAdjusted: data.missingAdjusted, asOf: data.asOf, archive: data.archive, checkedAt: new Date().toISOString() };
     if (!validRegistrationOutcome(outcome)) throw new Error(text("Risultato non valido", "Invalid result"));
     const current = registrationsRef.current;
-    if (current[index]?.registeredAt !== item.registeredAt || current[index]?.ticker !== item.ticker) throw new Error(text("Registrazione cambiata durante la verifica", "Registration changed during verification"));
+    if (current[index]?.registeredAt !== item.registeredAt || current[index]?.ticker !== item.ticker || current[index]?.outcome !== item.outcome) throw new Error(text("Registrazione cambiata durante la verifica", "Registration changed during verification"));
     const next = current.map((entry, position) => position === index ? { ...entry, outcome } : entry);
     localStorage.setItem(REGISTRATIONS_KEY, JSON.stringify(next));
     registrationsRef.current = next;
@@ -456,7 +456,7 @@ export default function FutureSeasonalityPage() {
       {scope === "catalog" && <p className="hint">{text("Il catalogo completo richiede molte richieste Yahoo e può impiegare tempo o incontrare limiti. Interrompi arresta l'invio di nuove richieste; quelle già avviate possono continuare sul server.", "Scanning the full catalog sends many Yahoo requests and may take time or hit rate limits. Cancel stops new requests; those already started may continue on the server.")}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {retryNotice && <p role="status">{retryNotice}</p>}
-      <RegisteredSelections registrations={registrations} error={registrationError} lang={lang} onSaveOutcome={saveRegistrationOutcome} />
+      <RegisteredSelections registrations={registrations} loaded={registrationsLoaded} error={registrationError} lang={lang} onSaveOutcome={saveRegistrationOutcome} />
       {running && <LoadingIndicator>{text("Analisi stagionale in corso", "Seasonality analysis in progress")}</LoadingIndicator>}
       {progress && <p role="status">{text("Elaborati", "Processed")} {progress.done}/{progress.total} · {text("errori", "errors")}: {failures.length}{progress.mode === "search" ? ` · ${text("storico/filtri insufficienti", "insufficient history/filters")}: ${insufficient}` : ""}{progress.cancelled ? ` · ${text("interrotto", "cancelled")}` : ""}<br />{progress.mode === "search" ? text("Ricerca", "Search") : text("Periodo esatto", "Exact period")}: {progress.start} → {progress.end} · {text("selezione fino al", "selection through")} {progress.splitYear} · {text("regime", "regime")}: {progress.regime} · trend: {progress.trend} · {text("copertura", "coverage")}: {progress.coverage}%{progress.mode === "search" ? ` · ${text("successo minimo", "minimum win rate")}: ${progress.minSuccess}%` : ""}{progress.minAverage !== "" ? ` · ${text("rendimento medio minimo nella scelta", "minimum average return in selection")}: ${progress.minAverage}%` : ""}</p>}
       {progress && <p className="hint">{text("Costi stimati nell'analisi", "Estimated costs in this analysis")}: {progress.costPct}% · Walk-forward: {progress.walkForward ? text("richiesto", "requested") : text("non richiesto", "not requested")}</p>}
@@ -519,18 +519,12 @@ function futureDate(offset) {
   return date.toISOString().slice(0, 10);
 }
 
-function validRegistrationOutcome(outcome) {
-  return outcome && parseCalendarDate(outcome.entryDate) != null && parseCalendarDate(outcome.exitDate) != null &&
-    outcome.exitDate > outcome.entryDate && parseCalendarDate(outcome.asOf) != null &&
-    outcome.exitDate < outcome.asOf && Number.isFinite(outcome.returnPct) &&
-    Number.isInteger(outcome.missingAdjusted) && outcome.missingAdjusted >= 0 &&
-    typeof outcome.checkedAt === "string" && Number.isFinite(Date.parse(outcome.checkedAt));
-}
-
-function RegisteredSelections({ registrations, error, lang, onSaveOutcome }) {
+function RegisteredSelections({ registrations, loaded, error, lang, onSaveOutcome }) {
   const [results, setResults] = useState({});
   const [downloadError, setDownloadError] = useState("");
   const [checkingAll, setCheckingAll] = useState(false);
+  const autoStarted = useRef(false);
+  const checkingRef = useRef(false);
   const text = (italian, english) => lang === "it" ? italian : english;
   const wins = registrations.filter((item) => item.outcome && item.outcome.returnPct > 0).length;
   const losses = registrations.filter((item) => item.outcome && item.outcome.returnPct <= 0).length;
@@ -569,6 +563,8 @@ function RegisteredSelections({ registrations, error, lang, onSaveOutcome }) {
   }
 
   async function verifyDue() {
+    if (checkingRef.current) return;
+    checkingRef.current = true;
     setCheckingAll(true);
     try {
       for (let index = 0; index < registrations.length; index += 1) {
@@ -576,12 +572,21 @@ function RegisteredSelections({ registrations, error, lang, onSaveOutcome }) {
         if (!item.outcome && item.endDate < futureDate(0)) await verify(item, index);
       }
     } finally {
+      checkingRef.current = false;
       setCheckingAll(false);
     }
   }
 
+  useEffect(() => {
+    if (!loaded || autoStarted.current) return;
+    autoStarted.current = true;
+    void verifyDue();
+  }, [loaded]);
+
+  const failed = Object.values(results).filter((result) => result.error).length;
   return <details className="dataStatus">
-    <summary>{text("Finestre registrate", "Registered windows")} ({registrations.length})</summary>
+    <summary>{text("Finestre registrate", "Registered windows")} ({registrations.length}){checkingAll ? ` · ${text("verifica automatica in corso", "automatic check in progress")}` : failed ? ` · ${failed} ${text("verifiche non riuscite", "checks failed")}` : ""}</summary>
+    <p className="hint">{text("All'apertura vengono controllate una volta le finestre scadute. Se l'archivio è precedente alla scadenza, aggiorna i prezzi e riprova.", "Completed windows are checked once on opening. If the archive predates the end date, update prices and retry.")}</p>
     <p className="hint">{text("Salvataggio solo in questo browser, modificabile o eliminabile: non prova la data né garantisce un test cieco. Esporta la selezione prima dell'ingresso e conserva una copia esterna. Gli esiti usano chiusure rettificate e il costo stimato registrato; tasse escluse. Le registrazioni precedenti senza costo usano zero. Ogni registrazione conta separatamente, anche se duplicata; zero è un insuccesso.", "Stored only in this browser and editable or removable: it does not prove the date or guarantee a blind test. Export the selection before entry and keep an external copy. Outcomes use adjusted closes and the registered estimated cost, excluding taxes. Older registrations without a cost use zero. Every registration counts separately, including duplicates; zero is a failure.")}</p>
     {(error || downloadError) && <p className="error" role="alert">{error || downloadError}</p>}
     {registrations.length > 0 && <p>{text("Riuscite", "Wins")}: {wins} · {text("Fallite o nulle", "Losses or flat")}: {losses} · {text("Scadute da verificare", "Completed, unchecked")}: {due} · {text("In corso o future", "Current or future")}: {pending}</p>}
@@ -591,7 +596,7 @@ function RegisteredSelections({ registrations, error, lang, onSaveOutcome }) {
       const result = results[index];
       return <li key={`${item.ticker}-${item.registeredAt}-${index}`}><strong>{item.ticker}</strong> · {item.startDate} → {item.endDate} · {text("registrato", "registered")} {item.registeredAt}
         {" "}<button type="button" className="button small" disabled={item.endDate >= futureDate(0) || result?.loading || checkingAll} onClick={() => verify(item, index)}>{result?.loading ? text("Verifica…", "Checking…") : text("Verifica risultato", "Check result")}</button>
-        {item.outcome && <span> · {item.outcome.entryDate} → {item.outcome.exitDate}: <strong>{pct(item.outcome.returnPct)}</strong> · {text("verificato", "checked")} {item.outcome.checkedAt} · {text("quotazioni escluse", "excluded quotes")}: {item.outcome.missingAdjusted}</span>}
+        {item.outcome && <span> · {item.outcome.entryDate} → {item.outcome.exitDate}: <strong>{pct(item.outcome.returnPct)}</strong> · {text("verificato", "checked")} {item.outcome.checkedAt} · {text("quotazioni escluse", "excluded quotes")}: {item.outcome.missingAdjusted}{item.outcome.archive && ` · snapshot #${item.outcome.archive.id} (${item.outcome.archive.fetchedAt})`}</span>}
         {result?.error && <span className="error" role="alert"> · {result.error}</span>}
       </li>;
     })}</ul>
@@ -784,7 +789,7 @@ function ResearchResult({ item, lang, onHistory, onRegister, sensitivityState, o
       <ResearchYearStrip item={item} lang={lang} />
       <button type="button" className="button small" onClick={onRegister}>{text("Registra questa finestra", "Register this window")}</button>
       <details><summary>{text("Statistiche e risultati anno per anno", "Statistics and year-by-year results")}</summary>
-        <p className="hint">{text("Storico disponibile", "Available history")}: {item.firstPriceDate} → {item.lastPriceDate} · {text("richiesto", "fetched")}: {new Date(item.fetchedAt).toLocaleString(lang)}</p>
+        <p className="hint">{text("Storico disponibile", "Available history")}: {item.firstPriceDate} → {item.lastPriceDate} · {text("archivio ETF", "ETF archive")} #{item.archive?.id} ({new Date(item.fetchedAt).toLocaleString(lang)}) · SPY {item.benchmarkArchive ? `#${item.benchmarkArchive.id} (${new Date(item.benchmarkArchive.fetchedAt).toLocaleString(lang)})` : text("non disponibile", "unavailable")}. {text("I dati restano invariati fino all'aggiornamento esplicito.", "Data remains unchanged until explicitly updated.")}</p>
         <p className="hint">{text("Periodi ordinari nel confronto", "Ordinary periods in comparison")}: {item.comparisonBaseline.years} {text("anni confrontabili", "matched years")} · N {item.comparisonBaseline.windows} · {text("successo", "win rate")} {rate(item.comparisonBaseline.successRate)}. {text("Contesto attuale", "Current context")}: SPY {item.currentContext.regime || "–"} ({item.currentContext.benchmarkDate || "–"}) · trend ETF {item.currentContext.trend || "–"} ({item.currentContext.priceDate || "–"}) · {text("casi iniziali simili", "similar training cases")} N {item.currentContext.similar.samples}.</p>
         <p className="hint">{text("Le curve e le osservazioni sotto riguardano il campione di scelta, anche fuori dai filtri; il dettaglio dei singoli periodi è nell'Excel.", "The curves and observations below cover the selection sample, including observations outside the filters; individual-period details are in Excel.")}</p>
         <details><summary>{text("Confronto delle curve annuali", "Compare yearly curves")}</summary><p className="hint">{text("Tutti gli anni disponibili, anche fuori dai filtri. Ogni linea parte da 0% alla prima seduta disponibile; asse orizzontale: giorni dalla data iniziale prevista. Le sedute mancanti sono collegate, non stimate.", "All available years, including those outside the filters. Each line starts at 0% on its first available session; horizontal axis: days from the scheduled start. Missing sessions are connected, not estimated.")}</p><ResearchPaths observations={item.observations} duration={item.durationDays} lang={lang} /></details>

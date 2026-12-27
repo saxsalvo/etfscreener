@@ -205,6 +205,7 @@ export default function MarketOverview({ rows, watchlist, loading, error, lang, 
       </div>
       <p className="marketCaveat">{t.caveat}</p>
       <p className="hint">{lang === "it" ? `Prezzi rettificati e cambi BCE, ultima seduta comune: ${comparison?.data?.date || "—"}.` : `Adjusted prices and ECB rates, latest common session: ${comparison?.data?.date || "—"}.`}</p>
+      {histories && <details><summary>{lang === "it" ? "Storici archiviati: date e snapshot" : "Archived histories: dates and snapshots"}</summary><p className="hint">{lang === "it" ? "Gli storici possono essere vecchi; usa Aggiorna dati per richiedere un aggiornamento esplicito." : "Histories may be stale; use Refresh data to explicitly request an update."}</p><ul>{histories.map((history) => <li key={history.ticker}>{history.ticker}: {history.archive ? `#${history.archive.id} · ${history.archive.fetchedAt}` : "—"}</li>)}</ul></details>}
       {(historyError || comparison?.error) && <p className="error" role="alert">{lang === "it" ? "Confronto non disponibile" : "Comparison unavailable"}: {historyError || comparison.error}</p>}
       {!comparison && !historyError && <p role="status">{lang === "it" ? "Caricamento storici e cambi…" : "Loading histories and exchange rates…"}</p>}
       {(loading || error) && <p className="marketNotice" role="status">{error ? t.error : t.partial}</p>}

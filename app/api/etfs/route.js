@@ -6,6 +6,7 @@ import { computeLongTermMetrics } from "../../../lib/technical-metrics";
 import { parseTickerSelection } from "../../../lib/etf-selection";
 import { screenerReturns } from "../../../lib/screener-returns";
 import { researchSeriesQuality } from "../../../lib/seasonality-research";
+import { archivedChart, latestPriceSnapshot } from "../../../lib/price-archive";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -216,19 +217,18 @@ function computeStatus({ trend, rsi14, positive20, distanceSma20, rvol, volatili
 
 async function getOne(ticker, forceRefresh = false) {
   const cacheKey = `quote:${ticker}:v7`;
-  if (!forceRefresh) {
-    const cached = cacheGet(cacheKey, CACHE_MS);
-    if (cached) return cached;
-  }
-
+  const period1 = new Date();
+  period1.setUTCDate(period1.getUTCDate() - HISTORY_DAYS);
   try {
-    const period1 = new Date();
-    period1.setUTCDate(period1.getUTCDate() - HISTORY_DAYS);
-
-    const [quote, chart] = await Promise.all([
+    if (!forceRefresh) {
+      const cached = cacheGet(cacheKey, CACHE_MS);
+      if (cached && latestPriceSnapshot(ticker, period1)?.archive.id === cached.archive?.id) return cached;
+    }
+    const [quote, snapshot] = await Promise.all([
       withTimeout(yahooFinance.quote(ticker, {}, NO_VALIDATE), 12000, "quote " + ticker),
-      withTimeout(yahooFinance.chart(ticker, { period1, interval: "1d", return: "array" }, NO_VALIDATE), 15000, "chart " + ticker),
+      archivedChart(ticker, period1, { refresh: forceRefresh }),
     ]);
+    const { chart, archive } = snapshot;
 
     const datedQuotes = (chart?.quotes || [])
       .filter((q) => q.date && Number.isFinite(new Date(q.date).getTime()))
@@ -326,6 +326,7 @@ async function getOne(ticker, forceRefresh = false) {
       ticker,
       ok: true,
       fetchedAt: new Date().toISOString(),
+      archive,
       name: quote?.longName || quote?.shortName || chart?.meta?.longName || ticker,
       categories: getTickerCategories(ticker),
       isin: quote?.isin || null,

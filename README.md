@@ -59,6 +59,8 @@ Use a fund's details or the expert view star to add or remove its selected listi
 
 The data-status panel shows request times, failed tickers, and the latest session and retrieval time when available. A failed request does not prove a delisting. The seasonality page can analyze the local watchlist on request.
 
+The watchlist manager also provides a local JSON backup of the watchlist, all notes, registered windows, saved position and ledger drafts, simulations and market-alert settings. Import validates the complete file and asks before replacing those items, including clearing items absent from the backup. It attempts to restore previous values if a write fails and reports any incomplete rollback. The backup excludes questionnaire answers, unsaved page state, visual preferences and the server-side price archive. It can contain sensitive financial information: protect the file.
+
 ## Portfolio tools
 
 The **Portfolio** page keeps questionnaire answers and entered positions in page memory and does not send them to the server. Positions can optionally be saved as an explicit browser-local draft and restored manually; questionnaire answers are not saved. Drafts are readable by anyone with access to that browser. Unsaved changes trigger a navigation warning where the browser permits it. The page illustrates 20/80, 60/40, or 80/20 equity/bond examples using the transparent rules shown on the page, or withholds an example for a short horizon or missing/uncertain emergency reserve. These arbitrary examples are not suitability assessments, recommended allocations, loss estimates, or investment advice; age, income and experience are discussion points, not inputs to the example rule.
@@ -71,7 +73,7 @@ The separate ledger records external cash flows, purchases and sales, distributi
 
 Splits with a Yahoo numerator and denominator are applied to quantities; historical nominal prices are reconstructed assuming Yahoo closes are already split-adjusted. Missing or ambiguous ratios block the calculation; Yahoo is not an independent verification, and users must reconcile events and fractional shares with their broker. Other corporate actions, currency conversion trades and security transfers are unsupported. Missing/stale data, insufficient cash or holdings, currency mismatches and incomplete histories can prevent or invalidate results. Custom target differences are descriptive, not trade recommendations. Broker PDFs are not yet supported.
 
-Historical comparison retrieves up to 20 years of available daily prices for 2–4 catalog tickers and compares common dates only. Values use listing currencies without conversion; drawdowns and monthly returns are calculated on the common sample. TER estimates use a hypothetical 10,000 initial investment, zero gross return and constant fees and should not be added to actual historical returns.
+Historical comparison retrieves up to 20 years of available daily prices for 2–4 catalog tickers and compares common dates only. Choose listing currencies or EUR; EUR conversion uses the ECB reference rate at each common date, with at most seven days' fallback, including conversion of GBp to GBP. Missing currency or exchange rates stop the converted comparison. Drawdowns and monthly returns are calculated on the common sample. TER estimates use a hypothetical 10,000 initial investment, zero gross return and constant fees and should not be added to actual historical returns.
 
 The PAC tool uses a user-specified constant annual return and end-of-month contributions; it excludes seasonality, inflation, taxes and costs. Rebalancing distributes new contributions across underweight positions in proportion to their shortfalls, without selling, and states when exact targets are unattainable. All results are illustrative, not investment advice.
 
@@ -116,7 +118,7 @@ For each displayed representative window, a year audit checks the years expected
 
 The instrument funnel counts each requested ticker once at its furthest reached stage: error, invalid series, insufficient history, initial success, initial average return, comparison/advantage, stability, or admitted; SHV/BIL and unprocessed tickers are separate. A ticker can have multiple candidate windows, so the category describes its best progress, not the number of rejected windows. Cancelled or ongoing scans are partial.
 
-The lab uses only Yahoo Finance adjusted closes for ETF and SPY, excluding and reporting quotes without a valid adjusted close; it never substitutes ordinary close. Adjustments depend on Yahoo data quality. An optional estimated round-trip cost applies to every window, ordinary-period baseline and SPY comparison as `(1 + gross return) × (1 − total cost) − 1`; taxes and currency conversion are excluded. The fund's TER is not subtracted again. The same cost is retained when a future window is registered and checked. Other app features and the separate daily/monthly engine retain their own price conventions. The available history and fetch time are shown; dates and classifications use UTC calendar days.
+The lab uses only Yahoo Finance adjusted closes for ETF and SPY, excluding and reporting quotes without a valid adjusted close; it never substitutes ordinary close. The separate daily/monthly engine also requires adjusted closes and rejects an ETF series with missing adjustments rather than silently bridging gaps. Adjustments depend on Yahoo data quality. An optional estimated round-trip cost applies to every window, ordinary-period baseline and SPY comparison as `(1 + gross return) × (1 − total cost) − 1`; taxes and currency conversion are excluded. The fund's TER is not subtracted again. The same cost is retained when a future window is registered and checked. The available history and archive acquisition time are shown; dates and classifications use UTC calendar days.
 
 The optional annual walk-forward chooses a window from the available earlier history and checks the next exit year, without using that year's result for selection. Training begins at the later of 29 years before the initial cutoff or the year after the first available quote; its start then stays fixed while the end expands. At least ten expected years, the chosen coverage and five filtered cases are required. Search applies the initial win-rate and average-return thresholds, then sorts by the historical heuristic; it does not use the main ranking's later comparison or stability admission. For a search range spanning New Year, training ends two years before the exit year so it precedes every possible entry; otherwise it ends the prior year. Entry-day regime and trend are only known at the close and may not be executable. Missing or filtered outcomes and years without a qualifying choice are shown; the cumulative return is unavailable if any year is missing. This is a retrospective, potentially already inspected simulation, not an independent prospective test. It can be slow, especially across the catalog; the workbook includes its annual results when requested.
 
@@ -130,7 +132,20 @@ The map paginates instruments and results paginate theme groups, independently, 
 
 The export reports available Yahoo annual fund expenses, inception dates, the latest EUR/USD close and correlation with SPY over the last 252 common daily returns (in each instrument's trading currency). These values do not convert or adjust returns for trading costs; adjusted fund returns already reflect fund expenses. Missing metadata remain blank and are reported in data quality. A small sourced mapping suggests CSSPX.MI as an indicative UCITS alternative for IVV, SPY and VOO because the benchmark is the S&P 500; costs, currency, distributions, domicile and taxation may differ. Other UCITS alternatives remain blank without a verified mapping. These suggestions are not investment recommendations. The sourced history-warning list is not exhaustive.
 
-Register a representative future window before entry to store the chosen dates, universe, parameters and comparison locally; export the registration JSON and keep an external copy. Local storage is editable, can be erased and does not provide a trusted timestamp or a blind/immutable preregistration. Once the scheduled end date has passed, check individual results or all unchecked completed registrations on demand. Successful checks persist their adjusted-price returns, actual sessions and verification times in the browser and are included in the JSON export; failed checks stay unverified and can be retried. Totals count each registration separately, including duplicates; a zero return is not a success. Results include the registered estimated cost, or zero for old registrations without a cost, and exclude taxes. The registry cannot prove the recorded choice was made beforehand. Overlapping windows, missing data and repeated research choices can overstate patterns; none is a forecast or investment advice.
+Register a representative future window before entry to store the chosen dates, universe, parameters and comparison locally; export the registration JSON and keep an external copy. Local storage is editable, can be erased and does not provide a trusted timestamp or a blind/immutable preregistration. On opening the page, completed unchecked windows are checked once, sequentially; manual checks and retries remain available. A snapshot acquired on or before the scheduled end cannot verify the result: update prices explicitly and retry. Successful checks persist their adjusted-price returns, actual sessions, snapshot and verification times in the browser; failed checks stay unverified and are shown. Totals count each registration separately, including duplicates; a zero return is not a success. Results include the registered estimated cost, or zero for old registrations without a cost, and exclude taxes. The registry cannot prove the recorded choice was made beforehand. Overlapping windows, missing data and repeated research choices can overstate patterns; none is a forecast or investment advice.
+
+## Local price archive
+
+The server stores compressed, immutable Yahoo chart snapshots in SQLite at `.data/prices.sqlite`, or the path specified by `ETF_PRICE_DB`. On first use, or when a longer period is needed, it downloads and stores history; otherwise it reuses the latest covering snapshot even if stale. Acquisition time, snapshot ID and last price session are distinct and shown in the relevant views. Metadata and some exchange-rate requests can still contact providers. Archives are local to the server running the app, not synchronized with the browser backup; stop the server cleanly before copying the database or use SQLite's online backup facilities.
+
+Refresh is explicit, for example through the Markets refresh button or:
+
+```bash
+npm run prices:update -- --tickers=SPY,QQQ
+npm run prices:update -- --all --from=1980-01-01
+```
+
+The command reports failures and exits nonzero on incomplete updates. A covering snapshot fetched on the same UTC day is reused, including when a refresh is requested. Large catalog updates can trigger provider limits; no scheduler is installed. There is no automatic retry or guarantee of availability. The history API can request a particular `archiveId`; research accepts `priceSnapshot` and `benchmarkSnapshot` IDs for the ETF and SPY. These preserve the stored price series, not the entire analysis environment: dates, external metadata and FX data, software versions and parameters can change. IDs are local to this database; the separate temporary sensitivity ID still expires after two hours.
 
 ## Project structure
 
@@ -164,7 +179,7 @@ Register a representative future window before entry to store the chosen dates, 
 
 ## Setup
 
-Requires Node.js 22 or later.
+Requires Node.js 22.13 or later with `node:sqlite` available. SQLite may be marked experimental by the Node.js version in use.
 
 ```bash
 npm install
@@ -187,6 +202,8 @@ node --test lib/*.test.js
 npm run build
 npm run verify
 ```
+
+With a separately started local test server, set `TEST_BASE_URL` to its local URL and run `node --test scripts/integration.test.js`. The smoke tests use invalid API inputs and do not call Yahoo. To also exercise successful history and registration requests with synthetic prices, start the server with `ETF_PRICE_DB` set to a new dedicated test path named `integration-test-prices-<unique>.sqlite`, and set `TEST_PRICE_DB` to the same path for the test process. Remove that test database only after stopping the server.
 
 ## Disclaimer
 

@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "verify": "node scripts/verify-etfs.js"
+    "verify": "node scripts/verify-etfs.js",
+    "prices:update": "node scripts/update-prices.js"
   },
   "dependencies": {
     "next": "16.3.2",
@@ -19,7 +20,7 @@
     "fflate": "^0.8.4"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13.0"
   },
   "type": "module"
 }

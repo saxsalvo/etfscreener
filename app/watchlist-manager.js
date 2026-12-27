@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ALL_FAMOUS_ETF_TICKERS } from "../lib/etfs.js";
 import { validateWatchlistItems, watchlistFromCsv, watchlistToCsv } from "../lib/watchlist-transfer.js";
+import { createLocalBackup, parseLocalBackup, restoreLocalBackup } from "../lib/local-backup.js";
 
 const KEY = "etf_watchlist_notes";
 
@@ -67,6 +68,37 @@ export default function WatchlistManager({ watchlist, setWatchlist, lang }) {
     }
   }
 
+  function downloadBackup() {
+    try {
+      const backup = createLocalBackup(localStorage);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "backup-etf-screener.json";
+        link.click();
+      } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+      setMessage("");
+    } catch (error) {
+      setMessage(`${it ? "Backup non riuscito" : "Backup failed"}: ${error.message}`);
+    }
+  }
+
+  async function importBackup(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      if (file.size > 5_000_000) throw new Error(it ? "File troppo grande (massimo 5 MB)." : "File too large (maximum 5 MB).");
+      const backup = parseLocalBackup(await file.text());
+      if (!window.confirm(it ? "Sostituire watchlist, note, registrazioni, bozze, simulazioni e avvisi con il backup? Anche i dati assenti nel file verranno rimossi. La pagina verrà ricaricata." : "Replace watchlist, notes, registrations, drafts, simulations and alerts with the backup? Data absent from the file will also be removed. The page will reload.")) return;
+      restoreLocalBackup(localStorage, backup);
+      window.location.reload();
+    } catch (error) {
+      setMessage(`${it ? "Ripristino non riuscito" : "Restore failed"}: ${error.message}`);
+    }
+  }
+
   return (
     <details className="dataStatus">
       <summary>{it ? "Gestisci watchlist e note" : "Manage watchlist and notes"}</summary>
@@ -76,6 +108,12 @@ export default function WatchlistManager({ watchlist, setWatchlist, lang }) {
         <button className="button" onClick={() => download("csv")}>Export CSV</button>
         <label className="button watchlistImport">{it ? "Importa CSV / JSON" : "Import CSV / JSON"}<input type="file" accept=".csv,.json,text/csv,application/json" onChange={importFile} /></label>
       </div>
+      <details>
+        <summary>{it ? "Backup locale completo" : "Complete local backup"}</summary>
+        <p className="hint">{it ? "Include watchlist, tutte le note, finestre registrate, bozze salvate di posizioni e registro, simulazioni e impostazioni avvisi. Non include questionario, dati non salvati, preferenze grafiche o archivio prezzi. Il file resta sul dispositivo: custodiscilo perché contiene dati finanziari." : "Includes watchlist, all notes, registered windows, saved position and ledger drafts, simulations and alert settings. Excludes questionnaire, unsaved data, display preferences and price archive. The file stays on your device: protect it because it contains financial data."}</p>
+        <button type="button" className="button" onClick={downloadBackup}>{it ? "Scarica backup JSON" : "Download JSON backup"}</button>{" "}
+        <label className="button watchlistImport">{it ? "Ripristina backup JSON" : "Restore JSON backup"}<input type="file" accept=".json,application/json" onChange={importBackup} /></label>
+      </details>
       {message && <p role="status">{message}</p>}
       {!watchlist.length && <p>{it ? "La watchlist è vuota." : "The watchlist is empty."}</p>}
       {watchlist.map((ticker) => <label key={ticker} className="watchlistNote"><strong>{ticker}</strong><textarea maxLength={10000} value={notes[ticker] || ""} placeholder={it ? "Nota personale" : "Personal note"} onChange={(event) => persist({ ...notes, [ticker]: event.target.value })} /></label>)}

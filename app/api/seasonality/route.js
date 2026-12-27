@@ -1,13 +1,11 @@
 import { NextResponse } from "next/server";
 import { ALL_FAMOUS_ETF_TICKERS } from "../../../lib/etfs";
 import { yahooFinance, withTimeout, NO_VALIDATE } from "../../../lib/yahoo";
-import { buildSeasonality } from "../../../lib/seasonality";
-import { cacheGet, cacheSet } from "../../../lib/cache";
+import { buildSeasonality, missingAdjustedCount } from "../../../lib/seasonality";
+import { archivedChart } from "../../../lib/price-archive";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const CACHE_MS = 60 * 60 * 1000;
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
@@ -22,30 +20,30 @@ export async function GET(request) {
     return NextResponse.json({ error: "Ticker non presente nella lista" }, { status: 400 });
   }
 
-  const key = `season:v5:${ticker}:${windows.join("-")}`;
-  const cached = cacheGet(key, CACHE_MS);
-  if (cached) return NextResponse.json(cached);
-
   try {
     const period1 = new Date();
     period1.setUTCFullYear(period1.getUTCFullYear() - Math.max(...windows) - 1);
 
     const benchmarkPeriod = new Date(period1);
     benchmarkPeriod.setUTCDate(benchmarkPeriod.getUTCDate() - 300);
-    const [chart, quote, benchmarkChart] = await Promise.all([
-      withTimeout(yahooFinance.chart(ticker, { period1, interval: "1d", return: "array" }, NO_VALIDATE), 25000, "storico " + ticker),
+    const [snapshot, quote, benchmarkSnapshot] = await Promise.all([
+      archivedChart(ticker, period1),
       withTimeout(yahooFinance.quote(ticker, {}, NO_VALIDATE), 12000, "quote " + ticker).catch(() => null),
-      withTimeout(yahooFinance.chart("SPY", { period1: benchmarkPeriod, interval: "1d", return: "array" }, NO_VALIDATE), 25000, "storico SPY").catch((error) => ({ error: error?.message || String(error) })),
+      archivedChart("SPY", benchmarkPeriod).catch((error) => ({ error: error?.message || String(error) })),
     ]);
 
-    const seasonality = buildSeasonality(chart?.quotes || [], windows, benchmarkChart?.quotes || []);
+    const { chart, archive } = snapshot;
+    const benchmarkChart = benchmarkSnapshot.chart;
+    const benchmarkMissing = missingAdjustedCount(benchmarkChart?.quotes);
+    const seasonality = buildSeasonality(chart?.quotes || [], windows, benchmarkMissing ? [] : benchmarkChart?.quotes || []);
     const payload = {
       ticker,
+      archive,
+      benchmarkArchive: benchmarkSnapshot.archive || null,
       name: quote?.longName || quote?.shortName || ticker,
-      benchmarkError: benchmarkChart?.error || (!benchmarkChart?.quotes?.length ? "Storico SPY vuoto" : null),
+      benchmarkError: benchmarkSnapshot.error || (benchmarkMissing ? `${benchmarkMissing} chiusure rettificate SPY mancanti` : !benchmarkChart?.quotes?.length ? "Storico SPY vuoto" : null),
       ...seasonality,
     };
-    cacheSet(key, payload);
     return NextResponse.json(payload);
   } catch (error) {
     return NextResponse.json({ error: error?.message || String(error) }, { status: 500 });

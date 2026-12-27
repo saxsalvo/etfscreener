@@ -1881,6 +1881,7 @@ export default function Home() {
       </header>
 
       <Navigation lang={lang} active="screener" />
+      <p className="hint">{lang === "it" ? "Le analisi usano lo storico archiviato, che può non essere aggiornato. Controlla la seduta e lo snapshot nei dettagli; aggiorna esplicitamente i prezzi per ottenere dati più recenti." : "Analyses use archived history, which may be stale. Check the session and snapshot in the details; explicitly refresh prices for newer data."}</p>
 
       <details className="seasonOverview">
         <summary>{lang === "it" ? "Da dove iniziare?" : "Where should I start?"}</summary>
@@ -2465,9 +2466,13 @@ function InstrumentModal({ row, lang, t, watchlist, onToggleWatchlist, onSelect,
         <dt>ISIN</dt><dd>{facts.isin || unknown}</dd>
         <dt>{lang === "it" ? "Distribuzione" : "Distribution"}</dt><dd>{facts.distribution === "accumulation" ? (lang === "it" ? "Accumulazione, indicata nel nome della classe locale; verificare la scheda" : "Accumulating, indicated in the local share-class name; check the fund document") : unknown}</dd>
         <dt>{lang === "it" ? "Replica" : "Replication"}</dt><dd>{unknown}</dd>
+        <dt>{lang === "it" ? "Copertura valutaria" : "Currency hedging"}</dt><dd>{unknown}</dd>
+        <dt>{lang === "it" ? "Domicilio" : "Domicile"}</dt><dd>{unknown}</dd>
+        <dt>UCITS</dt><dd>{unknown}</dd>
         <dt>{lang === "it" ? "Dimensione del fondo" : "Fund size"}</dt><dd>{row.netAssets == null ? unknown : `${formatAum(row.netAssets)} · ${lang === "it" ? "valuta non verificata" : "currency unverified"}`}</dd>
         <dt>{lang === "it" ? "Seduta dei prezzi" : "Price session"}</dt><dd>{row.lastDate ? new Date(row.lastDate).toLocaleDateString(lang === "it" ? "it-IT" : "en-US") : unknown}</dd>
         <dt>{lang === "it" ? "Fonte e aggiornamento" : "Source and retrieved"}</dt><dd>Yahoo Finance · {row.fetchedAt ? new Date(row.fetchedAt).toLocaleString(lang === "it" ? "it-IT" : "en-US") : unknown}</dd>
+        <dt>{lang === "it" ? "Storico archiviato" : "Archived history"}</dt><dd>{row.archive ? `#${row.archive.id} · ${new Date(row.archive.fetchedAt).toLocaleString(lang === "it" ? "it-IT" : "en-US")}` : unknown}</dd>
       </dl>
       {facts.source && <p><a href={facts.source} target="_blank" rel="noreferrer">{lang === "it" ? "Scheda della classe e documenti del fondo" : "Share-class factsheet and fund documents"}</a> · {lang === "it" ? "fonte locale, data di verifica non disponibile" : "local source, verification date unavailable"}</p>}
       <p className="hint">{lang === "it" ? "Composizione effettiva, valuta degli strumenti sottostanti e documenti non sono verificati automaticamente." : "Actual holdings, underlying currency exposure and documents are not automatically verified."}</p>

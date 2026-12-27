@@ -4,6 +4,7 @@ import { ALL_FAMOUS_ETF_TICKERS } from "../../../lib/etfs";
 import { cacheGet, cacheSet } from "../../../lib/cache";
 import { yahooFinance, withTimeout, NO_VALIDATE, normalizeDateValue, normalizeExpenseRatio } from "../../../lib/yahoo";
 import { addResearchPaths, parseCalendarDate, prepareResearchHistory, researchAdmission, researchBaseline, researchBenchmarkComparison, researchCandidateZones, researchCorrelation, researchCurrentContext, researchFilteredSummary, researchHoldout, researchPeriod, researchRangeSensitivity, researchSeriesQuality, researchStability, researchWalkForward, researchYearAudit } from "../../../lib/seasonality-research";
+import { archivedChart, getPriceSnapshot } from "../../../lib/price-archive";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,24 +28,11 @@ function saveSnapshot(snapshot) {
   return id;
 }
 
-async function benchmarkHistory(period1, today) {
-  const key = `season-research-spy:${today}:${period1.toISOString().slice(0, 10)}`;
-  const cached = cacheGet(key, CACHE_MS);
-  if (cached) return cached;
-  if (!globalThis.__seasonResearchBenchmark) globalThis.__seasonResearchBenchmark = new Map();
-  if (!globalThis.__seasonResearchBenchmark.has(key)) {
-    const pending = (async () => {
-      try {
-        const chart = await withTimeout(yahooFinance.chart("SPY", { period1, interval: "1d", return: "array" }, NO_VALIDATE), 25000, "storico SPY");
-        if (!chart?.quotes?.length) throw new Error("Storico SPY vuoto");
-        return cacheSet(key, chart.quotes);
-      } finally {
-        globalThis.__seasonResearchBenchmark.delete(key);
-      }
-    })();
-    globalThis.__seasonResearchBenchmark.set(key, pending);
-  }
-  return globalThis.__seasonResearchBenchmark.get(key);
+async function benchmarkHistory(period1, today, requestedId) {
+  if (requestedId != null) return getPriceSnapshot("SPY", period1, requestedId);
+  const snapshot = await archivedChart("SPY", period1);
+  if (!snapshot.chart?.quotes?.length) throw new Error("Storico SPY vuoto");
+  return snapshot;
 }
 
 async function exchangeRate(today) {
@@ -95,6 +83,8 @@ export async function GET(request) {
   const minAverage = minAverageParam == null ? null : Number(minAverageParam);
   const costPct = Number(params.get("costPct") ?? 0);
   const walkForward = params.get("walkForward") === "1";
+  const priceSnapshot = params.get("priceSnapshot");
+  const benchmarkSnapshot = params.get("benchmarkSnapshot");
   const today = new Date().toISOString().slice(0, 10);
   const first = parseCalendarDate(start);
   const last = parseCalendarDate(end);
@@ -108,6 +98,7 @@ export async function GET(request) {
       !Number.isFinite(coverage) || coverage < 50 || coverage > 100 ||
       !Number.isFinite(minSuccess) || minSuccess < 0 || minSuccess > 100 ||
       !Number.isFinite(costPct) || costPct < 0 || costPct >= 100 ||
+      [priceSnapshot, benchmarkSnapshot].some((id) => id != null && (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))) ||
       !Number.isInteger(splitYear) || splitYear < 1970 || splitYear >= new Date(now).getUTCFullYear() ||
       (minAverageParam != null && (!minAverageParam.trim() || !Number.isFinite(minAverage)))) {
     return NextResponse.json({ error: "Parametri non validi: date future entro un anno, intervallo di ricerca massimo 93 giorni e soglie valide." }, { status: 400 });
@@ -116,21 +107,24 @@ export async function GET(request) {
   try {
     const period1 = new Date(Date.UTC(splitYear - 31, 0, 1));
     const [chartResult, benchmarkResult, summaryResult, fxResult] = await Promise.allSettled([
-      withTimeout(yahooFinance.chart(ticker, { period1, interval: "1d", return: "array" }, NO_VALIDATE), 25000, `storico ${ticker}`),
-      benchmarkHistory(period1, today),
+      priceSnapshot == null ? archivedChart(ticker, period1) : Promise.resolve().then(() => getPriceSnapshot(ticker, period1, Number(priceSnapshot))),
+      benchmarkHistory(period1, today, benchmarkSnapshot == null ? null : Number(benchmarkSnapshot)),
       withTimeout(yahooFinance.quoteSummary(ticker, { modules: ["defaultKeyStatistics"] }, NO_VALIDATE), 10000, `metadati ${ticker}`),
       exchangeRate(today),
     ]);
     if (chartResult.status === "rejected") throw chartResult.reason;
-    if (!chartResult.value?.quotes?.length) throw new Error(`Storico ${ticker} vuoto`);
+    if (!chartResult.value.chart?.quotes?.length) throw new Error(`Storico ${ticker} vuoto`);
     let benchmarkError = benchmarkResult.status === "rejected" ? String(benchmarkResult.reason?.message || benchmarkResult.reason) : null;
-    const history = prepareResearchHistory(chartResult.value.quotes, benchmarkResult.status === "fulfilled" ? benchmarkResult.value : [], today);
+    if (benchmarkSnapshot != null && benchmarkResult.status === "rejected") throw benchmarkResult.reason;
+    const asOf = chartResult.value.archive.fetchedAt.slice(0, 10) < today ? chartResult.value.archive.fetchedAt.slice(0, 10) : today;
+    const history = prepareResearchHistory(chartResult.value.chart.quotes, benchmarkResult.status === "fulfilled" ? benchmarkResult.value.chart.quotes : [], asOf);
     history.costPct = costPct;
     if (!history.prices.length) throw new Error(`Nessun prezzo di chiusura rettificato valido per ${ticker}`);
     const quality = researchSeriesQuality(history.prices);
     if (quality.status === "invalid") return NextResponse.json({
-      ticker, name: chartResult.value.meta?.longName || chartResult.value.meta?.shortName || null,
-      currency: chartResult.value.meta?.currency || null, quality, asOf: today, fetchedAt: new Date().toISOString(),
+      ticker, name: chartResult.value.chart.meta?.longName || chartResult.value.chart.meta?.shortName || null,
+      currency: chartResult.value.chart.meta?.currency || null, quality, asOf, fetchedAt: chartResult.value.archive.fetchedAt,
+      archive: chartResult.value.archive, benchmarkArchive: benchmarkResult.status === "fulfilled" ? benchmarkResult.value.archive : null,
       firstPriceDate: new Date(history.prices[0].time).toISOString().slice(0, 10),
       lastPriceDate: new Date(history.prices.at(-1).time).toISOString().slice(0, 10),
       missingAdjusted: history.missingAdjusted, missingAdjustedDates: history.missingAdjustedDates,
@@ -146,8 +140,10 @@ export async function GET(request) {
     return NextResponse.json({
       ticker,
       walkForward: walkForward ? researchWalkForward(history, start, end, options) : null,
-      name: chartResult.value.meta?.longName || chartResult.value.meta?.shortName || null,
-      currency: chartResult.value.meta?.currency || null,
+      name: chartResult.value.chart.meta?.longName || chartResult.value.chart.meta?.shortName || null,
+      currency: chartResult.value.chart.meta?.currency || null,
+      archive: chartResult.value.archive,
+      benchmarkArchive: benchmarkResult.status === "fulfilled" ? benchmarkResult.value.archive : null,
       inceptionDate: inceptionDate ? inceptionDate.toISOString().slice(0, 10) : null,
       expenseRatio: Number.isFinite(expenseRatio) ? expenseRatio : null,
       metadataError: summaryResult.status === "rejected" ? String(summaryResult.reason?.message || summaryResult.reason) : null,
@@ -156,8 +152,8 @@ export async function GET(request) {
       quality,
       snapshotId: mode === "search" && zones.some((zone) => zone.representative.admission.eligible)
         ? saveSnapshot({ ticker, history, start, end, options, zones: zones.filter((zone) => zone.representative.admission.eligible).map(({ startDate, endDate }) => ({ startDate, endDate })) }) : null,
-      asOf: today,
-      fetchedAt: new Date().toISOString(),
+      asOf,
+      fetchedAt: chartResult.value.archive.fetchedAt,
       firstPriceDate: new Date(history.prices[0].time).toISOString().slice(0, 10),
       lastPriceDate: new Date(history.prices.at(-1).time).toISOString().slice(0, 10),
       benchmarkError,

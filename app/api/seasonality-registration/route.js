@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ALL_FAMOUS_ETF_TICKERS } from "../../../lib/etfs";
-import { yahooFinance, withTimeout, NO_VALIDATE } from "../../../lib/yahoo";
+import { archivedChart } from "../../../lib/price-archive";
 import { parseCalendarDate, prepareResearchHistory, researchRealizedWindow } from "../../../lib/seasonality-research";
 
 export const runtime = "nodejs";
@@ -20,10 +20,11 @@ export async function GET(request) {
     return NextResponse.json({ error: "Ticker o finestra completata non validi" }, { status: 400 });
   }
   try {
-    const chart = await withTimeout(yahooFinance.chart(ticker, { period1: new Date(first), interval: "1d", return: "array" }, NO_VALIDATE), 25000, `storico ${ticker}`);
+    const { chart, archive } = await archivedChart(ticker, new Date(first));
+    if (archive.fetchedAt.slice(0, 10) <= end) throw new Error("Archivio precedente alla fine della finestra: aggiornare i prezzi prima della verifica");
     const history = prepareResearchHistory(chart?.quotes || [], [], today);
     history.costPct = costPct;
-    return NextResponse.json({ ticker, startDate: start, endDate: end, costPct, asOf: today, missingAdjusted: history.missingAdjusted, ...researchRealizedWindow(history, start, end) });
+    return NextResponse.json({ ticker, startDate: start, endDate: end, costPct, archive, asOf: today, missingAdjusted: history.missingAdjusted, ...researchRealizedWindow(history, start, end) });
   } catch (error) {
     return NextResponse.json({ error: error?.message || String(error) }, { status: 502 });
   }
