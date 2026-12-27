@@ -232,6 +232,47 @@ select {
   border-radius: 2px;
 }
 
+.portfolioHistory {
+  display: block;
+  width: 100%;
+  max-width: 700px;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.marketRanking {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.marketRanking > div {
+  display: grid;
+  grid-template-columns: 80px 1fr 85px;
+  gap: 10px;
+  align-items: center;
+}
+
+.marketRankTrack {
+  height: 12px;
+  background: var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.marketRankTrack span {
+  display: block;
+  height: 100%;
+}
+
+.marketRankPositive { background: #23896d; }
+.marketRankNegative { background: #c3485a; }
+
+.portfolioTable input {
+  width: 90px;
+}
+
 .portfolioTableWrap {
   overflow-x: auto;
 }

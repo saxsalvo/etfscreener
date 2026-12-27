@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Navigation from "../navigation.js";
+import PortfolioLedger from "./ledger.js";
 import { analyzeHoldings, comparePortfolioAllocation, illustrativeScenario, portfolioFromCsv, portfolioToCsv, searchInstruments } from "../../lib/portfolio-configurator.js";
 
 const COPY = {
@@ -77,7 +78,7 @@ const COPY = {
 
 const EXTRA = {
   it: {
-    privacy: "Le risposte e le posizioni restano nella memoria della pagina e non vengono inviate al server. Ricaricando la pagina si perdono; solo se esporti il CSV vengono salvate nel file scelto.",
+    privacy: "Risposte, valori e operazioni restano nella memoria della pagina e non vengono inviati al server. Ricaricando la pagina si perdono, salvo esportazione. Per calcolare l'andamento, solo su richiesta, i ticker del registro vengono inviati al server e a Yahoo.",
     time: "Tempo e obiettivo", riskGroup: "Rischio", finances: "Situazione finanziaria",
     small: "Fino al 5%: 10.000 € diventano 9.500 €", moderate: "Fino al 20%: 10.000 € diventano 8.000 €", large: "Oltre il 20%: meno di 8.000 € su 10.000 €",
     explanation: "Perché questo esempio", warnings: "Aspetti da considerare",
@@ -95,7 +96,7 @@ const EXTRA = {
     examplesHelp: "Esempi da approfondire, non una selezione personalizzata. L'elenco locale degli ISIN è limitato e una classe può avere diverse quotazioni.",
   },
   en: {
-    privacy: "Answers and positions stay in page memory and are not sent to the server. They are lost on reload; exporting a CSV saves them only to the file you choose.",
+    privacy: "Answers, values and transactions stay in page memory and are not sent to the server. They are lost on reload unless exported. To calculate performance, ledger tickers are sent to the server and Yahoo only on request.",
     time: "Time and objective", riskGroup: "Risk", finances: "Financial situation",
     small: "Up to 5%: €10,000 becomes €9,500", moderate: "Up to 20%: €10,000 becomes €8,000", large: "Over 20%: less than €8,000 from €10,000",
     explanation: "Why this example", warnings: "Things to consider",
@@ -331,6 +332,7 @@ export default function PortfolioPage() {
         <p>{t.unverified}</p>
       </div>}
     </section>
+    <PortfolioLedger lang={lang} />
     <details className="portfolioSection">
       <summary><strong>{t.examples}</strong></summary><p>{x.examplesHelp}</p>
       <ul><li>{t.world}</li><li>{t.bondExample}</li><li>{t.emerging}</li></ul>

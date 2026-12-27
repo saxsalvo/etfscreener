@@ -16,6 +16,7 @@ export default function MarketPage() {
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState("");
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const controllerRef = useRef(null);
 
   useEffect(() => {
@@ -38,6 +39,7 @@ export default function MarketPage() {
   }, [lang]);
 
   async function load(refresh) {
+    if (refresh) setHistoryRefresh((value) => value + 1);
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -79,6 +81,6 @@ export default function MarketPage() {
     {loading && <LoadingIndicator>{lang === "it" ? "Caricamento dati" : "Loading data"} {progress.done}/{progress.total}</LoadingIndicator>}
     {storageError && <p className="error" role="alert">{lang === "it" ? "Impossibile leggere la watchlist" : "Could not read the watchlist"}: {storageError}</p>}
     {error && <p className="error" role="alert">{lang === "it" ? "Errore dati" : "Data error"}: {error}</p>}
-    <MarketOverview rows={rows} watchlist={watchlist} loading={loading} error={error} lang={lang} />
+    <MarketOverview rows={rows} watchlist={watchlist} loading={loading} error={error} lang={lang} historyRefresh={historyRefresh} />
   </main>;
 }
