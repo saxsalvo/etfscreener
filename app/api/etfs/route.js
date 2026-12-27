@@ -222,7 +222,7 @@ async function getOne(ticker, forceRefresh = false) {
   try {
     if (!forceRefresh) {
       const cached = cacheGet(cacheKey, CACHE_MS);
-      if (cached && latestPriceSnapshot(ticker, period1)?.archive.id === cached.archive?.id) return cached;
+      if (cached && (await latestPriceSnapshot(ticker, period1))?.archive.id === cached.archive?.id) return cached;
     }
     const [quote, snapshot] = await Promise.all([
       withTimeout(yahooFinance.quote(ticker, {}, NO_VALIDATE), 12000, "quote " + ticker),

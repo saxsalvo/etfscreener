@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ALL_FAMOUS_ETF_TICKERS } from "../../../lib/etfs";
 import { priceOf } from "../../../lib/yahoo";
-import { archivedChart, openPriceArchive, readPriceSnapshot } from "../../../lib/price-archive";
+import { archivedChart, findPriceSnapshot } from "../../../lib/price-archive";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,9 +21,7 @@ export async function GET(request) {
     period1.setUTCFullYear(period1.getUTCFullYear() - 20);
     let snapshot;
     if (requestedId != null) {
-      const db = openPriceArchive();
-      try { snapshot = readPriceSnapshot(db, ticker, period1.toISOString().slice(0, 10), Number(requestedId)); }
-      finally { db.close(); }
+      snapshot = await findPriceSnapshot(ticker, period1, Number(requestedId));
       if (!snapshot) return NextResponse.json({ error: "Snapshot non trovato o con storico insufficiente" }, { status: 404 });
     } else {
       snapshot = await archivedChart(ticker, period1, { refresh: params.get("refresh") === "1" });

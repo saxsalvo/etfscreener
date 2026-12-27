@@ -1,5 +1,5 @@
 import { ALL_FAMOUS_ETF_TICKERS } from "../lib/etfs.js";
-import { archivedChart, openPriceArchive } from "../lib/price-archive.js";
+import { archivedChart } from "../lib/price-archive.js";
 
 const args = process.argv.slice(2);
 const tickerArg = args.find((item) => item.startsWith("--tickers="));
@@ -17,18 +17,16 @@ if ((!args.includes("--all") && !tickerArg) || (args.includes("--all") && ticker
     console.error("Ticker o data non validi.");
     process.exitCode = 1;
   } else {
-    const db = openPriceArchive();
     let failed = 0;
     for (const ticker of tickers) {
       try {
-        const result = await archivedChart(ticker, date, { db, refresh: true });
+        const result = await archivedChart(ticker, date, { refresh: true });
         console.log(`${ticker}: snapshot ${result.archive.id}, ${result.archive.fetchedAt}`);
       } catch (error) {
         failed += 1;
         console.error(`${ticker}: ${error.message}`);
       }
     }
-    db.close();
     if (failed) {
       console.error(`Aggiornamento incompleto: ${failed} errori su ${tickers.length}.`);
       process.exitCode = 1;
