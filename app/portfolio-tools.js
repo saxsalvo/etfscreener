@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Table } from "../components/ui/table.js";
 import { compareHistories, projectSavings, rebalanceContributions } from "../lib/portfolio-tools.js";
 import { fundFacts } from "../lib/screener-presentation.js";
 import useModalFocus from "./use-modal-focus.js";
@@ -162,7 +163,7 @@ export default function PortfolioTools({ rows, lang, onClose }) {
           {comparison && <>
             <h3>{lang === "it" ? "Confronto guidato dei fondi" : "Guided fund comparison"}</h3>
             <p className="hint">{lang === "it" ? "Esposizioni indicative; controlla indice, componenti e documenti ufficiali. Dati mancanti non significano caratteristiche uguali. Le valute di quotazione diverse e i gruppi diversi non sono direttamente confrontabili." : "Exposure is indicative; check indexes, holdings and official documents. Missing facts do not mean the characteristics are equal. Different listing currencies and groups are not directly comparable."}</p>
-            <div className="portfolioTableWrap"><table className="portfolioTable">
+            <div className="portfolioTableWrap"><Table className="portfolioTable">
               <thead><tr><th>ETF</th><th>{lang === "it" ? "Esposizione" : "Exposure"}</th><th>{lang === "it" ? "Distribuzione" : "Distribution"}</th><th>{lang === "it" ? "Replica" : "Replication"}</th><th>TER</th><th>{lang === "it" ? "Valuta quotazione" : "Listing currency"}</th><th>{lang === "it" ? "Fonte e data" : "Source and date"}</th></tr></thead>
               <tbody>{comparison.map((item) => {
                 const row = rows.find((candidate) => candidate.ticker === item.ticker);
@@ -177,7 +178,7 @@ export default function PortfolioTools({ rows, lang, onClose }) {
                   <td>Yahoo · {row?.fetchedAt ? new Date(row.fetchedAt).toLocaleString(lang === "it" ? "it-IT" : "en-US") : unavailable}{facts.source && <> · <a href={facts.source} target="_blank" rel="noreferrer">{lang === "it" ? "Scheda fondo" : "Fund factsheet"}</a> ({lang === "it" ? "data verifica non disponibile" : "verification date unavailable"})</>}</td>
                 </tr>;
               })}</tbody>
-            </table></div>
+            </Table></div>
             <p>{t.period}: {comparison[0].dates[0]} — {comparison[0].dates.at(-1)}</p>
             <p className="hint">{comparison.map((item) => `${item.ticker}: ${item.archive ? `#${item.archive.id} · ${item.archive.fetchedAt}` : (lang === "it" ? "archivio non disponibile" : "archive unavailable")}`).join(" | ")}. {lang === "it" ? "Gli snapshot restano invariati fino all'aggiornamento esplicito." : "Snapshots remain unchanged until explicitly updated."}</p>
             <svg className="comparisonChart" viewBox="0 0 600 200" role="img" aria-label={`${t.compare}: ${tickers}`}>
@@ -188,7 +189,7 @@ export default function PortfolioTools({ rows, lang, onClose }) {
                 return <polyline key={item.ticker} points={path} fill="none" stroke={COLORS[index]} strokeWidth="2" strokeDasharray={index === 0 ? undefined : `${index * 3} 3`} />;
               })}
             </svg>
-            <div className="tableWrap"><table className="miniTable"><thead><tr><th>ETF</th><th>{t.final}</th><th>{t.drawdown}</th><th>{t.monthlyDistribution}</th><th>{t.monthlyRange}</th><th>{t.ter} (5 / 10 / 20)</th></tr></thead><tbody>
+            <div className="tableWrap"><Table className="miniTable"><thead><tr><th>ETF</th><th>{t.final}</th><th>{t.drawdown}</th><th>{t.monthlyDistribution}</th><th>{t.monthlyRange}</th><th>{t.ter} (5 / 10 / 20)</th></tr></thead><tbody>
               {comparison.map((item, index) => {
                 const ter = rows.find((row) => row.ticker === item.ticker)?.ter;
                 const sorted = [...item.monthlyReturns].sort((a, b) => a - b);
@@ -197,7 +198,7 @@ export default function PortfolioTools({ rows, lang, onClose }) {
                 const range = sorted.length ? [sorted[0], median, sorted.at(-1)].map((value) => `${number(value)}%`).join(" / ") : "-";
                 return <tr key={item.ticker}><td><strong style={{ color: COLORS[index] }}>{item.ticker}</strong> ({item.currency || "-"})</td><td>{number(item.normalized.at(-1))}</td><td>{number(item.maxDrawdown)}%</td><td>{item.monthlyReturns.filter((value) => value < 0).length} / {item.monthlyReturns.length}</td><td>{range}</td><td>{Number.isFinite(ter) && ter >= 0 && ter < 100 ? [5, 10, 20].map((years) => number(10000 * (1 - (1 - ter / 100) ** years))).join(" / ") : "-"}</td></tr>;
               })}
-            </tbody></table></div>
+            </tbody></Table></div>
             <p className="hint">{t.terNote}</p>
           </>}
         </details>

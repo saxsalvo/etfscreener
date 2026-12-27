@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { Card } from "../components/ui/card.js";
 import { compareToBenchmark, getMarketOverview, getWatchlistAlerts } from "../lib/market-overview.js";
 import { MARKET_ASSETS } from "../lib/market-overview.js";
 import { marketComparison } from "../lib/market-history.js";
@@ -193,7 +194,7 @@ export default function MarketOverview({ rows, watchlist, loading, error, lang, 
   }
 
   return (
-    <section className="marketOverview" aria-labelledby="market-overview-title">
+    <Card as="section" className="marketOverview" aria-labelledby="market-overview-title">
       <div className="marketHeading">
         <div><h2 id="market-overview-title">{t.title}</h2><p>{t.intro}</p></div>
         <label className="marketPeriod">{t.period}
@@ -276,6 +277,6 @@ export default function MarketOverview({ rows, watchlist, loading, error, lang, 
         </section>
       </div>
       <p><Link href="/education">{lang === "it" ? "Impara le basi nella pagina Formazione" : "Learn the basics on the education page"}</Link></p>
-    </section>
+    </Card>
   );
 }

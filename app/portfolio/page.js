@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Button } from "../../components/ui/button.js";
+import { Card } from "../../components/ui/card.js";
+import { Table } from "../../components/ui/table.js";
 import Navigation from "../navigation.js";
 import PortfolioLedger from "./ledger.js";
 import { analyzeHoldings, comparePortfolioAllocation, illustrativeScenario, portfolioFromCsv, portfolioToCsv, searchInstruments } from "../../lib/portfolio-configurator.js";
@@ -289,7 +292,7 @@ export default function PortfolioPage() {
     <p className="subtitle">{t.intro}</p>
     <p className="seasonResearchNotice">{lang === "it" ? "Risposte, posizioni e operazioni restano nel browser. Per conservarle puoi salvare volontariamente le posizioni e il registro su questo dispositivo o esportarli; le risposte al questionario non vengono salvate. Le bozze locali sono leggibili da chi ha accesso al browser. Per i calcoli richiesti sono inviati solo i ticker." : "Answers, positions and transactions stay in the browser. You may explicitly save positions and the ledger on this device or export them; questionnaire answers are not saved. Local drafts can be read by anyone with access to this browser. Only tickers are sent for requested calculations."}</p>
     {storageError && <p className="error" role="alert">{lang === "it" ? "Impossibile leggere la lingua salvata" : "Could not read the saved language"}: {storageError}</p>}
-    <section className="portfolioSection" aria-labelledby="profile-title">
+    <Card as="section" className="portfolioSection" aria-labelledby="profile-title">
       <h2 id="profile-title">{t.profile}</h2><p>{t.profileHelp}</p>
       <form onSubmit={showScenario} className="portfolioForm">
         {[["time", ["horizon", "objective"]], ["riskGroup", ["risk", "loss"]], ["finances", ["reserve", "income", "knowledge"]]].map(([group, keys]) =>
@@ -301,7 +304,7 @@ export default function PortfolioPage() {
               </select></label>)}
             </div>
           </fieldset>)}
-        <div><button className="button primary" type="submit">{t.calculate}</button></div>
+        <div><Button className="button primary" type="submit">{t.calculate}</Button></div>
       </form>
       {profileError && <p className="error" role="alert">{t.invalidAnswers}</p>}
       {scenario && <div className="portfolioResult" role="status">
@@ -314,8 +317,8 @@ export default function PortfolioPage() {
         {scenario.warnings.length > 0 && <><strong>{x.warnings}</strong><ul>{scenario.warnings.map((key) => <li key={key}>{x[key]}</li>)}</ul></>}
         <p>{t.context}</p>
       </div>}
-    </section>
-    <section className="portfolioSection" aria-labelledby="positions-title">
+    </Card>
+    <Card as="section" className="portfolioSection" aria-labelledby="positions-title">
       <h2 id="positions-title">{t.positions}</h2><p>{t.positionsHelp}</p>
       <p>{x.lookupHelp}</p>
       <form onSubmit={analyze}>
@@ -338,7 +341,7 @@ export default function PortfolioPage() {
         </div>)}
         <div className="portfolioActions">
           <button className="button" type="button" disabled={holdings.length >= 30} onClick={() => { setHoldings((current) => [...current, emptyHolding()]); setAnalysis(null); }}>{t.add}</button>
-          <button className="button primary" type="submit">{t.analyze}</button>
+          <Button className="button primary" type="submit">{t.analyze}</Button>
         </div>
       </form>
       <p>{x.csvHelp}</p>
@@ -369,10 +372,10 @@ export default function PortfolioPage() {
                 <span key={row.key} className={`portfolioBar-${row.key}`} style={{ width: `${row[property]}%` }} />)}</div>
             </div>)}
           </div>
-          <div className="portfolioTableWrap"><table className="portfolioTable">
+          <div className="portfolioTableWrap"><Table className="portfolioTable">
             <thead><tr><th>{t.assetClass}</th><th>{x.example}</th><th>{x.actual}</th><th>{x.difference}</th></tr></thead>
             <tbody>{comparePortfolioAllocation(analysis, scenarioEquity[scenario.scenario]).map((row) => <tr key={row.key}><th scope="row"><span aria-hidden="true" className={`portfolioLegend portfolioBar-${row.key}`} />{x[row.key] || t[row.key]}</th><td>{formatPercent(row.example)}</td><td>{formatPercent(row.actual)}</td><td>{row.difference > 0 ? "+" : ""}{row.difference.toFixed(1)} pp</td></tr>)}</tbody>
-          </table></div>
+          </Table></div>
         </> : <p>{x.waiting}</p>}
         <h3>{x.largest}: {formatPercent(analysis.largest)}</h3>
         <p>{x.terAverage}: <strong>{analysis.ter.average == null ? x.notAvailable : formatPercent(analysis.ter.average)}</strong> · {x.coverage}: {formatPercent(analysis.ter.coverage)}</p>
@@ -389,7 +392,7 @@ export default function PortfolioPage() {
         </ul>
         <p>{t.unverified}</p>
       </div>}
-    </section>
+    </Card>
     <PortfolioLedger lang={lang} onDirtyChange={setLedgerDirty} />
     <details className="portfolioSection">
       <summary><strong>{t.examples}</strong></summary><p>{x.examplesHelp}</p>

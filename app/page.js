@@ -3,11 +3,15 @@
 import Link from "next/link";
 import { cloneElement, Fragment, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { Button } from "../components/ui/button.js";
+import { Card } from "../components/ui/card.js";
+import { Table } from "../components/ui/table.js";
 import { mergeVisibleColumns } from "../lib/visible-columns.js";
 import { CUSTOM_METRICS, normalizeProfile, PROFILE_METRICS } from "../lib/investment-status.js";
 import { screeningInsights, isKnownLeveraged } from "../lib/screening-insights.js";
 import { categoryLabel } from "../lib/category-labels.js";
 import { fundFacts, groupListings, screenerGroup, trendStrength } from "../lib/screener-presentation.js";
+import { useScreenerTable } from "../lib/screener-table.js";
 import Navigation from "./navigation.js";
 import LoadingIndicator from "./loading-indicator.js";
 import PortfolioTools from "./portfolio-tools.js";
@@ -1599,17 +1603,12 @@ export default function Home() {
     setTablePage(1);
   }, [filtered, tablePageSize]);
 
-  const pageCount = tablePageSize ? Math.max(1, Math.ceil(filtered.length / tablePageSize)) : 1;
-  const currentPage = Math.min(tablePage, pageCount);
-  const pageRows = useMemo(() => tablePageSize
-    ? filtered.slice((currentPage - 1) * tablePageSize, currentPage * tablePageSize)
-    : filtered, [filtered, currentPage, tablePageSize]);
-
   const visibleSet = useMemo(() => new Set(visibleColumns), [visibleColumns]);
   const orderedVisibleColumns = useMemo(
     () => viewMode === "simple" ? DEFAULT_VISIBLE_COLUMNS : ALL_COLUMN_KEYS.filter((key) => visibleSet.has(key)),
     [visibleSet, viewMode]
   );
+  const { currentPage, pageCount, rows: pageRows } = useScreenerTable(filtered, orderedVisibleColumns, tablePage, tablePageSize);
 
   function doSort(key) {
     setSort((s) => (
@@ -1822,7 +1821,8 @@ export default function Home() {
 
   const tableBody = useMemo(() => (
     <tbody>
-      {pageRows.map((x) => {
+      {pageRows.map((tableRow) => {
+        const x = tableRow.original;
         const trendLabel = localizedTrendLabel(x.trend || "-", t);
         const rsi = x.rsi14 == null ? "-" : fmt(x.rsi14, 0);
         const score = x.score ?? "-";
@@ -1889,14 +1889,14 @@ export default function Home() {
         <div className="actions"><Link className="button" href="/education">{lang === "it" ? "1. Imparare" : "1. Learn"}</Link><button type="button" className="button" onClick={() => setPortfolioToolsOpen(true)}>{lang === "it" ? "2. Confrontare" : "2. Compare"}</button><Link className="button" href="/portfolio">{lang === "it" ? "3. Portafoglio" : "3. Portfolio"}</Link></div>
       </details>
 
-      <section className="screenerSearch">
+      <Card as="section" className="screenerSearch">
         <h2>{lang === "it" ? "Cosa cerchi?" : "What are you looking for?"}</h2>
         <div className="actions" role="group" aria-label={lang === "it" ? "Gruppo di strumenti" : "Instrument group"}>
           {Object.entries(groupLabels).map(([key, label]) => <button key={key} type="button" className={`button ${assetGroup === key ? "primary" : ""}`} aria-pressed={assetGroup === key} onClick={() => setAssetGroup(key)}>{label}</button>)}
         </div>
         <p className="hint">{lang === "it" ? "Classificazione indicativa e incompleta: gli strumenti non riconosciuti sono in Altro. Le classifiche sono separate per evitare confronti impropri." : "Indicative and incomplete classification: unrecognized instruments are in Other. Rankings are separate to avoid misleading comparisons."}</p>
         <Field label={t.searchLabel}><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t.searchPlaceholder} /></Field>
-      </section>
+      </Card>
 
       {filtersOpen && <div className="filters" data-tour="filters">
         <Field label={t.showOnlyLabel}>
@@ -1957,9 +1957,9 @@ export default function Home() {
       </div>}
 
       <div className="actions" data-tour="actions">
-        <button className={`button ${viewMode === "simple" ? "primary" : ""}`} aria-pressed={viewMode === "simple"} onClick={applyEssentialColumns}>{lang === "it" ? "Semplice" : "Simple"}</button>
-        <button className={`button ${viewMode === "expert" ? "primary" : ""}`} aria-pressed={viewMode === "expert"} onClick={applyAllColumns}>{lang === "it" ? "Esperto" : "Expert"}</button>
-        <button className="button" onClick={() => setFiltersOpen((v) => !v)}>{filtersOpen ? t.hideFilters : t.showFilters}</button>
+        <Button type="button" variant="outline" className={`button ${viewMode === "simple" ? "primary" : ""}`} aria-pressed={viewMode === "simple"} onClick={applyEssentialColumns}>{lang === "it" ? "Semplice" : "Simple"}</Button>
+        <Button type="button" variant="outline" className={`button ${viewMode === "expert" ? "primary" : ""}`} aria-pressed={viewMode === "expert"} onClick={applyAllColumns}>{lang === "it" ? "Esperto" : "Expert"}</Button>
+        <Button type="button" variant="outline" className="button" onClick={() => setFiltersOpen((v) => !v)}>{filtersOpen ? t.hideFilters : t.showFilters}</Button>
       </div>
       <div className="screenerFiltersActive" aria-label={lang === "it" ? "Filtri attivi" : "Active filters"}>
         <span>{lang === "it" ? "Filtri attivi:" : "Active filters:"}</span>
@@ -2029,17 +2029,17 @@ export default function Home() {
         <span>{lang === "it" ? "Pagina" : "Page"} {currentPage} / {pageCount} · {pageRows.length} / {filtered.length}</span>
         <button className="button small" disabled={currentPage >= pageCount} onClick={() => setTablePage((page) => Math.min(pageCount, page + 1))}>{lang === "it" ? "Successiva" : "Next"}</button>
       </nav>
-      <div className="tableWrap" data-tour="table">
-        <table className="table">
+      <div className="tableWrap" data-tour="table" role="region" tabIndex={0} aria-label={lang === "it" ? "Risultati dello screener, scorri orizzontalmente" : "Screener results, scroll horizontally"}>
+        <Table className={`table ${viewMode === "simple" ? "screenerSimpleTable" : ""}`}>
           <colgroup>
             {orderedVisibleColumns.map((key) => (
-              <col key={`col-${key}`} style={COLUMN_WIDTHS[key] ? { width: COLUMN_WIDTHS[key] } : undefined} />
+              <col key={`col-${key}`} className={`tableCol-${key}`} style={COLUMN_WIDTHS[key] ? { width: COLUMN_WIDTHS[key] } : undefined} />
             ))}
           </colgroup>
           <thead>
             <tr>
               {orderedVisibleColumns.map((key) => (
-                <Th key={key} className={`col-${key} ${key === "name" ? "screenerSticky" : ""}`}>
+                <Th key={key} className={`col-${key} ${key === "name" ? "screenerSticky" : ""}`} aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : undefined}>
                   <ColumnHeader
                     label={t.columns[key] || key}
                     keyName={key}
@@ -2071,7 +2071,7 @@ export default function Home() {
             </tr>
           </thead>
           {tableBody}
-        </table>
+        </Table>
       </div>
 
       {flowOpen && (
@@ -2395,8 +2395,8 @@ function ColumnFilterPanel({ type, options, value, onChange, onClear, t, formatO
   );
 }
 
-function Th({ children, className }) {
-  return <th className={className}>{children}</th>;
+function Th({ children, className, ...props }) {
+  return <th className={className} {...props}>{children}</th>;
 }
 
 function FlowReturns({ item }) {

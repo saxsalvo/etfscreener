@@ -24,7 +24,7 @@ The default simple view shows name, indicative exposure, trend, one-year return,
 
 Listings are grouped only by a checksum-valid provider ISIN or a small verified share-class mapping. A provider ISIN conflicting with a known mapping prevents grouping. Filters and search are applied to listings before grouping; the first matching listing supplies the displayed values, and alternative matching listings can be selected in the details. Prices, currencies and volume are never combined. Search or watchlist filtering can therefore leave a single listing visible.
 
-The table renders 50 results per page by default to keep interactions responsive; page size can be changed or set to all. Filters and sorting operate on the full matching set, not just the current page. The filtered set can be passed to the seasonality page.
+The table uses TanStack Table for pagination and renders 50 results per page by default; page size can be changed or set to all. Existing filters and sorting operate on the full matching set before listing groups and pagination, not just the current page. The filtered set can be passed to the seasonality page.
 Catalog categories have localized, human-readable labels; underlying category keys and previously saved filter selections remain unchanged. The categories are overlapping catalog labels rather than verified fund classifications.
 
 ### Short and medium term
@@ -89,7 +89,7 @@ Optional in-app watchlist alerts use a configurable threshold for absolute daily
 
 The **Learn** page organizes original bilingual lessons into nine topics, including dedicated ETF sections on index composition, active and passive management, replication, accumulating and distributing classes, TER, liquidity, currency risk and fund documentation. Other topics cover investing, diversification, inflation, bonds, behavior and interpreting data. Each topic has its own quiz; a full quiz combines all questions. Feedback shows the selected and correct answers with an explanation, and the final review can retry missed questions. Switching quizzes starts a new attempt. Answers and scores remain in page state and are not saved or sent to external services. A local quick guide provides a few predefined, sourced answers; it is not generative AI and does not access the portfolio or recommend funds. The material is educational, not investment or tax advice. The page links to Ray Dalio's public channel for further exploration; the lessons and quizzes are original and not official channel content.
 
-The education page pilots Card and Button components adapted from the shadcn/studio AdminCN template. Its prefixed Tailwind utilities omit Preflight to avoid resetting the rest of the application. The template's MIT notice is included in [licenses/admincn-MIT.txt](licenses/admincn-MIT.txt); the complete demo and its global theme are not installed.
+Shared Card, Button and Table components adapted from the shadcn/studio AdminCN template are used across the application. Their prefixed Tailwind utilities omit Preflight. The template's MIT notice is included in [licenses/admincn-MIT.txt](licenses/admincn-MIT.txt); the complete demo and its global theme are not installed.
 
 ## Relative strength and rotation
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../../components/ui/button.js";
 import { ALL_FAMOUS_ETF_TICKERS } from "../../lib/etfs.js";
 import { MARKET_ASSETS } from "../../lib/market-overview.js";
 import MarketOverview from "../market-overview.js";
@@ -77,7 +78,7 @@ export default function MarketPage() {
 
   return <main className="page">
     <Navigation lang={lang} active="market" />
-    <header className="marketPageHeader"><div><h1 className="title">{lang === "it" ? "Mercati" : "Markets"}</h1><p className="subtitle">{lang === "it" ? "Confronta esempi di azioni, obbligazioni e altre attività." : "Compare examples of equities, bonds and other assets."}</p></div><button type="button" className="button" onClick={() => load(true)} disabled={loading}>{lang === "it" ? "Aggiorna dati" : "Refresh data"}</button></header>
+    <header className="marketPageHeader"><div><h1 className="title">{lang === "it" ? "Mercati" : "Markets"}</h1><p className="subtitle">{lang === "it" ? "Confronta esempi di azioni, obbligazioni e altre attività." : "Compare examples of equities, bonds and other assets."}</p></div><Button type="button" variant="outline" className="button" onClick={() => load(true)} disabled={loading}>{lang === "it" ? "Aggiorna dati" : "Refresh data"}</Button></header>
     {loading && <LoadingIndicator>{lang === "it" ? "Caricamento dati" : "Loading data"} {progress.done}/{progress.total}</LoadingIndicator>}
     {storageError && <p className="error" role="alert">{lang === "it" ? "Impossibile leggere la watchlist" : "Could not read the watchlist"}: {storageError}</p>}
     {error && <p className="error" role="alert">{lang === "it" ? "Errore dati" : "Data error"}: {error}</p>}

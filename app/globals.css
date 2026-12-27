@@ -76,6 +76,7 @@ select {
 }
 
 .portfolioSection {
+  display: block;
   margin-top: 20px;
   padding: clamp(14px, 3vw, 24px);
   border: 1px solid var(--border);
@@ -151,6 +152,7 @@ select {
 
 .portfolioActions {
   display: flex;
+  align-items: stretch;
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 12px;
@@ -328,6 +330,7 @@ select {
 }
 
 .marketOverview {
+  display: block;
   margin: 18px 0;
   padding: 18px;
   border: 1px solid var(--border);
@@ -692,9 +695,16 @@ select {
 
 .actions {
   display: flex;
+  align-items: stretch;
   gap: 10px;
   flex-wrap: wrap;
   margin: 16px 0 10px;
+}
+
+.actions > .button,
+.actions > [data-slot="button"],
+.portfolioActions > .button {
+  min-height: 40px;
 }
 
 .button {
@@ -704,11 +714,12 @@ select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  line-height: 1.25;
+  text-align: center;
   transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
 }
 
 .button:hover {
-  transform: translateY(-1px);
   background: rgba(33, 52, 78, 0.98);
 }
 
@@ -865,7 +876,16 @@ select {
   font-size: 13px;
 }
 
+.screenerSearch {
+  display: block;
+  padding: clamp(14px, 3vw, 22px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
 .screenerSearch h2 {
+  margin-top: 0;
   margin-bottom: 4px;
 }
 
@@ -1992,10 +2012,6 @@ select {
     gap: 8px;
   }
 
-  .button {
-    width: 100%;
-  }
-
   .purchaseFields,
   .simulationRow {
     grid-template-columns: 1fr;
@@ -2383,6 +2399,7 @@ select {
 
 .appNavigation {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   gap: 6px;
   margin: 18px 0;
@@ -2691,4 +2708,70 @@ select {
 
 .quizOptions input {
   accent-color: var(--accent);
+}
+
+@media (max-width: 760px) {
+  .appNavigation {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .appNavigation a {
+    min-width: 0;
+    padding: 10px 4px;
+    text-align: center;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+  }
+
+  .topTools {
+    justify-content: flex-start;
+  }
+
+  .actions > .button,
+  .actions > [data-slot="button"],
+  .portfolioActions > .button {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+
+  .button,
+  [data-slot="button"] {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .tableWrap,
+  .portfolioTableWrap {
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tableWrap::after {
+    display: none;
+  }
+
+  .screenerSimpleTable {
+    min-width: 740px;
+  }
+
+  .screenerSimpleTable .tableCol-name {
+    width: 165px !important;
+  }
+
+  .table th.screenerSticky,
+  .table td.screenerSticky {
+    overflow-wrap: anywhere;
+  }
+
+  .seasonResearchForm {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px;
+  }
+
+  .modal {
+    width: calc(100vw - 20px);
+    max-height: 90dvh;
+  }
 }

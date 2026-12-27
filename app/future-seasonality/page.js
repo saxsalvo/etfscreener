@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "../../components/ui/button.js";
+import { Card } from "../../components/ui/card.js";
+import { Table } from "../../components/ui/table.js";
 import { ALL_FAMOUS_ETF_TICKERS, getTickerCategories } from "../../lib/etfs";
 import { categoryLabel } from "../../lib/category-labels";
 import { buildResearchTimeline, compareResearchCandidates, parseCalendarDate, researchFunnel, researchQualityIssue } from "../../lib/seasonality-research";
@@ -426,7 +429,7 @@ export default function FutureSeasonalityPage() {
       <Navigation lang={lang} active="seasonality" />
       <h1 className="title">{text("Laboratorio stagionalità", "Seasonality lab")}</h1>
       <p className="subtitle">{text("Confronta le finestre future con periodi ordinari e controlla la solidità dei risultati.", "Compare future windows with ordinary periods and check the robustness of results.")}</p>
-      <form className="seasonResearchForm" onSubmit={startAnalysis}>
+      <Card as="form" className="seasonResearchForm" onSubmit={startAnalysis}>
         <label>{text("Analisi", "Analysis")}<select value={mode} onChange={(e) => setMode(e.target.value)} disabled={running}><option value="search">{text("Cerca finestre future", "Find future windows")}</option><option value="exact">{text("Periodo esatto", "Exact period")}</option></select></label>
         <label>{text("Universo", "Universe")}<select value={scope} onChange={(e) => setScope(e.target.value)} disabled={running}><option value="watchlist">Watchlist ({watchlist.length})</option>{(screenerTickers.length > 0 || scope === "screener") && <option value="screener">{text("Filtrati nello screener", "Screener selection")} ({screenerTickers.length})</option>}<option value="custom">{text("Ticker scelti", "Selected tickers")}</option><option value="catalog">{text(`Intero catalogo (${ALL_FAMOUS_ETF_TICKERS.length})`, `Entire catalog (${ALL_FAMOUS_ETF_TICKERS.length})`)}</option></select></label>
         {scope === "custom" && <label>{text("Ticker separati da virgola", "Comma-separated tickers")}<input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="SPY, QQQ" disabled={running} /></label>}
@@ -440,8 +443,8 @@ export default function FutureSeasonalityPage() {
         <label>{text("Selezione fino all'anno", "Selection through year")}<input type="number" min="1970" max={Number(futureDate(0).slice(0, 4)) - 1} step="1" value={splitYear} onChange={(e) => setSplitYear(e.target.value)} disabled={running} required /></label>
         <label>{text("Costi stimati totali andata e ritorno (%)", "Estimated round-trip costs (%)")}<input type="number" min="0" max="99.99" step="0.01" value={costPct} onChange={(e) => setCostPct(e.target.value)} disabled={running} required /></label>
         <label><input type="checkbox" checked={walkForward} onChange={(e) => setWalkForward(e.target.checked)} disabled={running} /> {text("Calcola walk-forward annuale (più lento)", "Calculate annual walk-forward (slower)")}</label>
-        <div className="actions"><button type="submit" className="button primary" disabled={running || exporting}>{text("Avvia analisi", "Start analysis")}</button>{running && <button type="button" className="button" onClick={() => abortRef.current?.abort()}>{text("Interrompi", "Cancel")}</button>}</div>
-      </form>
+        <div className="actions"><Button type="submit" className="button primary" disabled={running || exporting}>{text("Avvia analisi", "Start analysis")}</Button>{running && <Button type="button" variant="outline" className="button" onClick={() => abortRef.current?.abort()}>{text("Interrompi", "Cancel")}</Button>}</div>
+      </Card>
       <p className="hint">{text("La soglia di rendimento medio riguarda ogni orizzonte sufficiente della scelta, non il confronto o il controllo successivo. Non è una soglia di vantaggio sui periodi ordinari.", "The average return threshold applies to every sufficient selection horizon, not to the subsequent comparison or check. It is not a threshold for advantage over ordinary periods.")}</p>
       <p className="hint">{text("SGLN è stato sostituito nel catalogo da SGLN.L (Londra, GBp): su Yahoo il simbolo SGLN identifica un'altra società. Watchlist e registrazioni salvate non vengono modificate.", "SGLN was replaced in the catalog by SGLN.L (London, GBp): Yahoo ticker SGLN identifies a different company. Saved watchlists and registrations are unchanged.")}</p>
       <p className="hint">{text("Scelta fino all'anno indicato; confronto nei 5 anni successivi e controllo esplorativo nei 5 anni ancora successivi. Le finestre sono attribuite all'anno di uscita. Il controllo già osservato non è indipendente. Prezzi rettificati; non è una previsione.", "Selection through the chosen year; comparison in the next 5 years and exploratory check in the following 5 years. Windows are assigned to their exit year. A previously observed check is not independent. Adjusted prices; this is not a forecast.")}</p>
@@ -645,9 +648,9 @@ function ResearchRangeSensitivity({ item, lang, state, onSensitivity }) {
     <p className="hint">{text("Dal e Al traslati insieme di 1–3 giorni; ricerca ripetuta con gli stessi criteri e prezzi. Una zona corrisponde se si sovrappone alla zona originaria. Il minimo e massimo includono anche le varianti non ammesse con vantaggio disponibile. Non modifica la classifica.", "Both search bounds shifted together by 1–3 days; search repeated with the same criteria and prices. A zone matches if it overlaps the original zone. The range includes rejected variants with available advantage. It does not change ranking.")}</p>
     {!sensitivity && <button type="button" className="button small" onClick={onSensitivity} disabled={state?.loading}>{state?.loading ? text("Calcolo…", "Calculating…") : text("Calcola sensibilità", "Calculate sensitivity")}</button>}
     {state?.error && <p className="error" role="alert">{state.error}</p>}
-    {sensitivity && <div className="tableWrap"><table className="miniTable"><thead><tr><th>{text("Spostamento", "Shift")}</th><th>{text("Intervallo", "Range")}</th><th>{text("Esito e motivo", "Outcome and reason")}</th><th>{text("Finestra rappresentativa", "Representative window")}</th><th>{text("Vantaggio", "Advantage")}</th><th>{text("Successo confronto", "Comparison wins")}</th></tr></thead><tbody>
+    {sensitivity && <div className="tableWrap"><Table className="miniTable"><thead><tr><th>{text("Spostamento", "Shift")}</th><th>{text("Intervallo", "Range")}</th><th>{text("Esito e motivo", "Outcome and reason")}</th><th>{text("Finestra rappresentativa", "Representative window")}</th><th>{text("Vantaggio", "Advantage")}</th><th>{text("Successo confronto", "Comparison wins")}</th></tr></thead><tbody>
       {sensitivity.variants.map((variant) => <tr key={variant.shift}><td>{variant.shift > 0 ? "+" : ""}{variant.shift} {text("gg", "days")}</td><td>{variant.from} → {variant.to}</td><td>{variant.admitted ? text("Ammessa", "Admitted") : variant.reasons.map((reason) => researchAdmissionReason(reason, lang)).join("; ")}</td><td>{variant.startDate ? `${variant.startDate} → ${variant.endDate}` : "–"}</td><td>{pp(variant.advantage)}</td><td>{variant.successRate == null ? "–" : `${variant.successRate.toFixed(1)}% · N ${variant.samples}`}</td></tr>)}
-    </tbody></table></div>}
+    </tbody></Table></div>}
   </details>;
 }
 
@@ -684,11 +687,11 @@ function ResearchYearStrip({ item, lang }) {
     })}</div>
     {unavailable.length > 0 && <p className="hint">{text("Anni grigi", "Gray years")}: {[...new Set(unavailable.map((year) => year.status))].map((status) => `${unavailable.filter((year) => year.status === status).map((year) => year.year).join(", ")}: ${statusLabels[status]}`).join("; ")}.</p>}
     <p className="hint">{text("SPY sulle stesse sedute, storico filtrato", "SPY on matching sessions, filtered history")}: {benchmark.samples}/{benchmark.total} {text("coppie", "pairs")} · {text("media ETF", "ETF average")} {pct(benchmark.etfAverage)} · {text("media SPY", "SPY average")} {pct(benchmark.benchmarkAverage)} · {text("differenza media", "average difference")} {benchmark.excessAverage == null ? "–" : `${benchmark.excessAverage >= 0 ? "+" : ""}${benchmark.excessAverage.toFixed(2)} pp`} · {text("ETF superiore", "ETF outperformed")} {benchmark.outperformRate == null ? "–" : `${benchmark.outperformRate.toFixed(1)}%`}. {text("Stesso costo stimato per ETF e SPY; cambio e tasse esclusi.", "Same estimated cost for ETF and SPY; currency conversion and taxes excluded.")}</p>
-    <details><summary>{text("Confronto annuale con SPY", "Annual comparison with SPY")}</summary><div className="tableWrap"><table className="miniTable"><thead><tr><th>{text("Anno uscita", "Exit year")}</th><th>{text("Sedute ETF e SPY", "ETF and SPY sessions")}</th><th>ETF</th><th>SPY</th><th>{text("Differenza", "Difference")}</th></tr></thead><tbody>{years.filter((year) => year.status === "available").map((year) => {
+    <details><summary>{text("Confronto annuale con SPY", "Annual comparison with SPY")}</summary><div className="tableWrap"><Table className="miniTable"><thead><tr><th>{text("Anno uscita", "Exit year")}</th><th>{text("Sedute ETF e SPY", "ETF and SPY sessions")}</th><th>ETF</th><th>SPY</th><th>{text("Differenza", "Difference")}</th></tr></thead><tbody>{years.filter((year) => year.status === "available").map((year) => {
       const observation = year.observation;
       const pair = paired.get(`${observation.entryDate}:${observation.exitDate}`);
       return <tr key={year.year}><td>{year.year}</td><td>{observation.entryDate} → {observation.exitDate}</td><td>{pct(observation.returnPct)}</td><td>{pct(pair?.benchmarkReturn)}</td><td>{pair?.excessReturn == null ? "–" : `${pair.excessReturn >= 0 ? "+" : ""}${pair.excessReturn.toFixed(2)} pp`}</td></tr>;
-    })}</tbody></table></div></details>
+    })}</tbody></Table></div></details>
   </div>;
 }
 
@@ -714,9 +717,9 @@ function WalkForwardResults({ reports, lang }) {
       const result = report.walkForward;
       return <details key={report.ticker}><summary>{report.ticker} · {text("casi verificati", "checked cases")} {result.samples}/{result.years.length} · {text("successo", "wins")} {result.successRate == null ? "–" : `${result.successRate.toFixed(1)}%`} · {text("cumulato", "cumulative")} {pct(result.cumulativePct)}</summary>
         <p>{text("Storico di scelta dal", "Training history from")} {result.trainingStartYear}</p>
-        <div className="tableWrap"><table className="miniTable"><thead><tr><th>{text("Anno uscita", "Exit year")}</th><th>{text("Scelta fino al", "Training through")}</th><th>{text("Casi nella scelta", "Training samples")}</th><th>{text("Finestra e sedute", "Window and sessions")}</th><th>{text("Esito netto stimato", "Estimated net result")}</th></tr></thead><tbody>
+        <div className="tableWrap"><Table className="miniTable"><thead><tr><th>{text("Anno uscita", "Exit year")}</th><th>{text("Scelta fino al", "Training through")}</th><th>{text("Casi nella scelta", "Training samples")}</th><th>{text("Finestra e sedute", "Window and sessions")}</th><th>{text("Esito netto stimato", "Estimated net result")}</th></tr></thead><tbody>
           {result.years.map((item) => <tr key={item.year}><td>{item.year}</td><td>{item.trainingYear}</td><td>{item.trainingSamples ?? "–"}</td><td>{item.startDate ? `${item.startDate.slice(5)} → ${item.endDate.slice(5)}${item.entryDate ? ` · ${item.entryDate} → ${item.exitDate}` : ""}` : "–"}</td><td>{item.reason === "no_selection" ? text("Nessuna finestra selezionata", "No window selected") : item.reason === "missing" ? text("Dati mancanti o filtri non soddisfatti", "Missing data or filters not met") : pct(item.returnPct)}</td></tr>)}
-        </tbody></table></div></details>;
+        </tbody></Table></div></details>;
     })}
   </section>;
 }
@@ -794,7 +797,7 @@ function ResearchResult({ item, lang, onHistory, onRegister, sensitivityState, o
         <p className="hint">{text("Le curve e le osservazioni sotto riguardano il campione di scelta, anche fuori dai filtri; il dettaglio dei singoli periodi è nell'Excel.", "The curves and observations below cover the selection sample, including observations outside the filters; individual-period details are in Excel.")}</p>
         <details><summary>{text("Confronto delle curve annuali", "Compare yearly curves")}</summary><p className="hint">{text("Tutti gli anni disponibili, anche fuori dai filtri. Ogni linea parte da 0% alla prima seduta disponibile; asse orizzontale: giorni dalla data iniziale prevista. Le sedute mancanti sono collegate, non stimate.", "All available years, including those outside the filters. Each line starts at 0% on its first available session; horizontal axis: days from the scheduled start. Missing sessions are connected, not estimated.")}</p><ResearchPaths observations={item.observations} duration={item.durationDays} lang={lang} /></details>
         <details><summary>{text("Grafico dei rendimenti annuali", "Chart of yearly returns")}</summary><p className="hint">{text("Tutti i campioni disponibili, inclusi quelli fuori dal regime selezionato. Le barre negative sono a sinistra dello zero.", "All available samples, including those outside the selected regime. Negative bars are to the left of zero.")}</p><YearlyChart observations={item.observations} /></details>
-        <div className="tableWrap"><table className="miniTable"><thead><tr><th>{text("Anno iniziale", "Start year")}</th><th>{text("Ingresso", "Entry")}</th><th>{text("Uscita", "Exit")}</th><th>{text("Rendimento", "Return")}</th><th>{text("Regime", "Regime")}</th><th>{text("Trend precedente (20 sedute)", "Prior trend (20 sessions)")}</th></tr></thead><tbody>{item.observations.map((observation) => <tr key={observation.year}><td>{observation.year}</td><td>{observation.entryDate}</td><td>{observation.exitDate}</td><td>{pct(observation.returnPct)}</td><td>{observation.regime || text("sconosciuto", "unknown")}</td><td>{pct(observation.priorReturn)}</td></tr>)}</tbody></table></div>
+        <div className="tableWrap"><Table className="miniTable"><thead><tr><th>{text("Anno iniziale", "Start year")}</th><th>{text("Ingresso", "Entry")}</th><th>{text("Uscita", "Exit")}</th><th>{text("Rendimento", "Return")}</th><th>{text("Regime", "Regime")}</th><th>{text("Trend precedente (20 sedute)", "Prior trend (20 sessions)")}</th></tr></thead><tbody>{item.observations.map((observation) => <tr key={observation.year}><td>{observation.year}</td><td>{observation.entryDate}</td><td>{observation.exitDate}</td><td>{pct(observation.returnPct)}</td><td>{observation.regime || text("sconosciuto", "unknown")}</td><td>{pct(observation.priorReturn)}</td></tr>)}</tbody></Table></div>
         <button type="button" className="button small" onClick={onHistory}>{text("Analisi giornaliera e mensile", "Daily and monthly analysis")}</button>
       </details>
     </article>
@@ -884,7 +887,7 @@ function FutureSeasonalityModal({ data, onClose, lang, minSuccess }) {
 
             {tab === "windows" && (
               <div className="tableWrap" style={{ maxHeight: "55vh" }}>
-                <table className="miniTable">
+                <Table className="miniTable">
                   <thead>
                     <tr>
                       <th>{t.window}</th>
@@ -908,11 +911,11 @@ function FutureSeasonalityModal({ data, onClose, lang, minSuccess }) {
                     ))}
                     {!seasonalWindows.length && <tr><td colSpan={windows.length * 5 + 2} className="loadingBox">{t.noWindow}</td></tr>}
                   </tbody>
-                </table>
+                </Table>
               </div>
             )}
 
-            {tab === "intersection" && <div className="tableWrap"><table className="miniTable"><thead><tr><th>Date DD/MM</th>{windows.flatMap((w) => [<th key={`avg${w}`}>{t.avg} {w}a</th>, <th key={`rate${w}`}>{t.rate} {w}a</th>, <th key={`count${w}`}>N {w}a</th>])}</tr></thead><tbody>{intersections.map((row) => <tr key={row.dateKey}><td>{formatDateKey(row.dateKey)}</td>{windows.flatMap((w) => [<td key={`avg${w}`}>{pct(row.byWindow[w]?.avg)}</td>, <td key={`rate${w}`}>{row.byWindow[w]?.successRate?.toFixed(1) ?? "-"}%</td>, <td key={`count${w}`}>{row.byWindow[w]?.samples ?? 0}</td>])}</tr>)}{!intersections.length && <tr><td colSpan={windows.length * 3 + 1}>{t.noWindow}</td></tr>}</tbody></table></div>}
+            {tab === "intersection" && <div className="tableWrap"><Table className="miniTable"><thead><tr><th>Date DD/MM</th>{windows.flatMap((w) => [<th key={`avg${w}`}>{t.avg} {w}a</th>, <th key={`rate${w}`}>{t.rate} {w}a</th>, <th key={`count${w}`}>N {w}a</th>])}</tr></thead><tbody>{intersections.map((row) => <tr key={row.dateKey}><td>{formatDateKey(row.dateKey)}</td>{windows.flatMap((w) => [<td key={`avg${w}`}>{pct(row.byWindow[w]?.avg)}</td>, <td key={`rate${w}`}>{row.byWindow[w]?.successRate?.toFixed(1) ?? "-"}%</td>, <td key={`count${w}`}>{row.byWindow[w]?.samples ?? 0}</td>])}</tr>)}{!intersections.length && <tr><td colSpan={windows.length * 3 + 1}>{t.noWindow}</td></tr>}</tbody></Table></div>}
             {tab === "daily" && <DailyTables data={data} windows={windows} lang={lang} />}
             {tab === "monthly" && <MonthlyTables data={data} windows={windows} lang={lang} />}
           </>
@@ -937,7 +940,7 @@ function DailyTables({ data, windows, lang }) {
         ))}
       </div>
       <div className="tableWrap" style={{ maxHeight: "55vh" }}>
-        <table className="miniTable">
+        <Table className="miniTable">
           <thead>
             <tr>
               <th>Date DD/MM</th>
@@ -966,7 +969,7 @@ function DailyTables({ data, windows, lang }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       </div>
     </>
   );
@@ -980,7 +983,7 @@ function MonthlyTables({ data, windows, lang }) {
         <div key={w}>
           <h3>{w} {t.years}</h3>
           <div className="tableWrap" style={{ maxHeight: "52vh" }}>
-            <table className="miniTable">
+            <Table className="miniTable">
               <thead>
                 <tr>
                   <th>{t.month}</th>
@@ -1007,7 +1010,7 @@ function MonthlyTables({ data, windows, lang }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </Table>
           </div>
         </div>
       ))}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Table } from "../../components/ui/table.js";
 import { benchmarkReturn, evaluateLedger, ledgerFromCsv, ledgerFromJson, ledgerToCsv, validateLedger } from "../../lib/portfolio-ledger.js";
 
 const LABELS = {
@@ -211,9 +212,9 @@ export default function PortfolioLedger({ lang, onDirtyChange }) {
       <button className="button" disabled={!ledger.accounts.length} type="submit">{t.addTransaction}</button>
     </form>
     <h3>{t.list}</h3>
-    {!ledger.transactions.length ? <p>{t.none}</p> : <div className="portfolioTableWrap"><table className="portfolioTable"><thead><tr><th>{t.date}</th><th>{t.account}</th><th>{t.type}</th><th>{t.amount}</th><th>{t.ticker}</th><th>{t.quantity}</th><th>{t.fee}</th><th>{t.tax}</th><th /></tr></thead><tbody>
+    {!ledger.transactions.length ? <p>{t.none}</p> : <div className="portfolioTableWrap"><Table className="portfolioTable"><thead><tr><th>{t.date}</th><th>{t.account}</th><th>{t.type}</th><th>{t.amount}</th><th>{t.ticker}</th><th>{t.quantity}</th><th>{t.fee}</th><th>{t.tax}</th><th /></tr></thead><tbody>
       {ledger.transactions.map((tx) => <tr key={tx.id}><td>{tx.date}</td><td>{ledger.accounts.find((account) => account.id === tx.account)?.name}{tx.toAccount && ` → ${ledger.accounts.find((account) => account.id === tx.toAccount)?.name}`}</td><td>{t[tx.type === "fee" || tx.type === "tax" ? `${tx.type}Type` : tx.type]}</td><td>{tx.amount} {tx.currency}</td><td>{tx.ticker || "—"}</td><td>{tx.quantity || "—"}</td><td>{tx.fee || "—"}</td><td>{tx.tax || "—"}</td><td><button className="button" type="button" onClick={() => replaceLedger({ ...ledger, transactions: ledger.transactions.filter((item) => item.id !== tx.id) })}>{t.remove}</button></td></tr>)}
-    </tbody></table></div>}
+    </tbody></Table></div>}
     <p>{t.importHelp}</p><div className="portfolioActions"><button className="button" type="button" onClick={() => download("json")}>{t.exportJson}</button><button className="button" type="button" onClick={() => download("csv")}>{t.exportCsv}</button><label className="button portfolioImport">{t.import}<input type="file" accept=".csv,.json,text/csv,application/json" onChange={importFile} /></label></div>
     <p>{lang === "it" ? "La bozza locale del registro è facoltativa e leggibile da chi usa questo browser. Salvala di nuovo dopo ogni modifica. I dati ancora nel modulo non sono inclusi: aggiungi prima l'operazione o il conto." : "The optional local ledger draft is readable by others using this browser. Save it again after each change. Unsubmitted form data is not included: add the transaction or account first."}</p>
     <div className="portfolioActions"><button className="button" type="button" onClick={() => localDraft("save")}>{lang === "it" ? "Salva bozza registro" : "Save ledger draft"}</button><button className="button" type="button" onClick={() => localDraft("restore")}>{lang === "it" ? "Ripristina bozza registro" : "Restore ledger draft"}</button><button className="button" type="button" onClick={() => localDraft("delete")}>{lang === "it" ? "Elimina bozza registro" : "Delete ledger draft"}</button></div>
@@ -230,10 +231,10 @@ export default function PortfolioLedger({ lang, onDirtyChange }) {
       <h3>{t.chart}</h3><svg className="portfolioHistory" viewBox="0 0 600 180" role="img" aria-label={t.chart}>
         <polyline fill="none" stroke="#3478c8" strokeWidth="3" points={points.map((point, index) => `${points.length === 1 ? 300 : index / (points.length - 1) * 590 + 5},${175 - (point.value - min) / (max - min) * 170}`).join(" ")} />
       </svg>
-      <details><summary>{t.chart}</summary><div className="portfolioTableWrap"><table className="portfolioTable"><tbody>{points.map((point) => <tr key={point.date}><th scope="row">{point.date}</th><td>{money(point.value)}</td></tr>)}</tbody></table></div></details>
-      <h3>{t.rebalance}</h3><p>{t.targetHelp}</p><div className="portfolioTableWrap"><table className="portfolioTable"><thead><tr><th>{t.holdings}</th><th>{t.value}</th><th>{t.actual}</th><th>{t.target}</th><th>{t.delta}</th></tr></thead><tbody>
+      <details><summary>{t.chart}</summary><div className="portfolioTableWrap"><Table className="portfolioTable"><tbody>{points.map((point) => <tr key={point.date}><th scope="row">{point.date}</th><td>{money(point.value)}</td></tr>)}</tbody></Table></div></details>
+      <h3>{t.rebalance}</h3><p>{t.targetHelp}</p><div className="portfolioTableWrap"><Table className="portfolioTable"><thead><tr><th>{t.holdings}</th><th>{t.value}</th><th>{t.actual}</th><th>{t.target}</th><th>{t.delta}</th></tr></thead><tbody>
         {targetRows.map(([key, value]) => <tr key={key}><th scope="row">{key}</th><td>{money(value)}</td><td>{result.latest.value ? (value / result.latest.value * 100).toFixed(1) : "—"}%</td><td><input aria-label={`${t.target} ${key}`} type="number" min="0" max="100" step="any" value={targets[key] ?? ""} onChange={(event) => setTargets({ ...targets, [key]: event.target.value })} /></td><td>{targetsValid ? (value / result.latest.value * 100 - Number(targets[key])).toFixed(1) : "—"}</td></tr>)}
-      </tbody></table></div>{!targetsValid && <p>{t.invalidTargets}</p>}
+      </tbody></Table></div>{!targetsValid && <p>{t.invalidTargets}</p>}
     </div>}
   </section>;
 }
