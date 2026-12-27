@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Navigation from "../navigation.js";
-import { analyzeHoldings, illustrativeScenario } from "../../lib/portfolio-configurator.js";
+import { analyzeHoldings, comparePortfolioAllocation, illustrativeScenario, portfolioFromCsv, portfolioToCsv, searchInstruments } from "../../lib/portfolio-configurator.js";
 
 const COPY = {
   it: {
@@ -75,6 +75,45 @@ const COPY = {
   },
 };
 
+const EXTRA = {
+  it: {
+    privacy: "Le risposte e le posizioni restano nella memoria della pagina e non vengono inviate al server. Ricaricando la pagina si perdono; solo se esporti il CSV vengono salvate nel file scelto.",
+    time: "Tempo e obiettivo", riskGroup: "Rischio", finances: "Situazione finanziaria",
+    small: "Fino al 5%: 10.000 € diventano 9.500 €", moderate: "Fino al 20%: 10.000 € diventano 8.000 €", large: "Oltre il 20%: meno di 8.000 € su 10.000 €",
+    explanation: "Perché questo esempio", warnings: "Aspetti da considerare",
+    low_risk: "Hai indicato una tolleranza al rischio bassa.", small_loss: "Hai indicato una perdita sopportabile fino al 5%.", preservation: "Hai indicato la conservazione del capitale.",
+    dynamic_conditions: "Hai indicato rischio alto, perdite oltre il 20%, orizzonte oltre 10 anni e crescita.", balanced_default: "Le risposte non soddisfano le condizioni degli altri due esempi.",
+    short_high: "Hai indicato rischio alto per denaro che potrebbe servirti entro tre anni.", no_reserve: "Hai indicato di non avere una riserva separata per gli imprevisti.", uncertain_reserve: "Non sai se disponi di una riserva separata.", risk_loss: "Hai indicato rischio alto ma una perdita sopportabile limitata al 5%.",
+    lookup: "Cerca per nome, ticker o ISIN", lookupHelp: "Ricerca locale e parziale, basata su un'istantanea non aggiornata in tempo reale. Le proposte, incluse le esposizioni, sono indicative: verifica e modifica i campi. Puoi inserire manualmente ticker e ISIN non presenti.",
+    noMatches: "Nessuna proposta locale. Puoi inserire un ticker o ISIN manualmente.", name: "Nome del fondo (facoltativo)", cash: "Liquidità", ter: "TER annuo % (facoltativo)", currency: "Valuta prevalente dichiarata (es. USD)",
+    metadataError: "Controlla anche il TER (0–100%) e la valuta (tre lettere, es. EUR).",
+    comparison: "Scenario e composizione a confronto", example: "Esempio", actual: "Composizione inserita", difference: "Differenza (punti percentuali)", comparisonHelp: "Differenza = composizione inserita meno esempio. È una descrizione, non un'indicazione di acquisto, vendita o ribilanciamento. Le quote miste restano sconosciute.",
+    waiting: "Completa il questionario e analizza le posizioni per vedere il confronto. Non viene mostrato se lo scenario è sospeso.",
+    largest: "Posizione maggiore", terAverage: "TER medio ponderato sulle posizioni con TER dichiarato", coverage: "Copertura", notAvailable: "Non disponibile", currencies: "Valuta prevalente dichiarata per posizione", currencyHelp: "I pesi non sono una scomposizione delle valute sottostanti: la valuta di quotazione non coincide necessariamente con l'esposizione valutaria. Le posizioni miste o non indicate restano sconosciute.",
+    csvExport: "Esporta CSV", csvImport: "Importa CSV", csvHelp: "Il CSV contiene solo le posizioni e resta sul tuo dispositivo. L'importazione sostituisce le posizioni correnti dopo la validazione.", csvConfirm: "Sostituire tutte le posizioni attuali con quelle del CSV?", csvInvalid: "Importazione non riuscita: controlla formato, dati e dimensione del file (massimo 100 KB e 30 posizioni). Nessuna posizione è stata sostituita.", csvSuccess: "Posizioni importate. Analizza la composizione per aggiornare i risultati.", csvExportError: "Esportazione non riuscita: completa e verifica tutte le posizioni.",
+    partial: "I pesi riguardano solo i valori inseriti, non verificati e nella stessa valuta. I duplicati tra identificativi diversi sono rilevati solo per le classi di fondi riconosciute localmente. Altri conti, debiti e patrimonio non sono noti.",
+    examplesHelp: "Esempi da approfondire, non una selezione personalizzata. L'elenco locale degli ISIN è limitato e una classe può avere diverse quotazioni.",
+  },
+  en: {
+    privacy: "Answers and positions stay in page memory and are not sent to the server. They are lost on reload; exporting a CSV saves them only to the file you choose.",
+    time: "Time and objective", riskGroup: "Risk", finances: "Financial situation",
+    small: "Up to 5%: €10,000 becomes €9,500", moderate: "Up to 20%: €10,000 becomes €8,000", large: "Over 20%: less than €8,000 from €10,000",
+    explanation: "Why this example", warnings: "Things to consider",
+    low_risk: "You selected low risk tolerance.", small_loss: "You selected a tolerable loss of up to 5%.", preservation: "You selected capital preservation.",
+    dynamic_conditions: "You selected high risk, losses over 20%, a horizon over 10 years and growth.", balanced_default: "Your answers do not meet the conditions for the other two examples.",
+    short_high: "You selected high risk for money you might need within three years.", no_reserve: "You indicated you do not have a separate emergency reserve.", uncertain_reserve: "You are unsure whether you have a separate reserve.", risk_loss: "You selected high risk but a tolerable loss limited to 5%.",
+    lookup: "Search by name, ticker or ISIN", lookupHelp: "Local, partial search based on a snapshot that is not updated in real time. Suggestions, including exposures, are indicative: check and edit them. You can manually enter a ticker or ISIN that is not listed.",
+    noMatches: "No local suggestions. You can enter a ticker or ISIN manually.", name: "Fund name (optional)", cash: "Cash", ter: "Annual TER % (optional)", currency: "Declared main currency (e.g. USD)",
+    metadataError: "Also check TER (0–100%) and currency (three letters, e.g. EUR).",
+    comparison: "Example and holdings compared", example: "Example", actual: "Entered holdings", difference: "Difference (percentage points)", comparisonHelp: "Difference = entered holdings minus example. This is descriptive, not an instruction to buy, sell or rebalance. Mixed positions remain unknown.",
+    waiting: "Complete the questionnaire and analyze your positions to see the comparison. It is not shown when the example is withheld.",
+    largest: "Largest position", terAverage: "Weighted average TER for positions with declared TER", coverage: "Coverage", notAvailable: "Not available", currencies: "Declared main currency by position", currencyHelp: "Weights are not a breakdown of underlying currency exposure: trading currency does not necessarily equal exposure. Mixed or unspecified positions remain unknown.",
+    csvExport: "Export CSV", csvImport: "Import CSV", csvHelp: "The CSV contains positions only and stays on your device. Import replaces current positions after validation.", csvConfirm: "Replace all current positions with those from the CSV?", csvInvalid: "Import failed: check file format, data and size (maximum 100 KB and 30 positions). No positions were replaced.", csvSuccess: "Positions imported. Analyze the holdings to refresh the results.", csvExportError: "Export failed: complete and check every position.",
+    partial: "Weights use only your unverified entries, in the same currency. Duplicate identifiers are detected only for locally recognized share classes. Other accounts, debts and wealth are unknown.",
+    examplesHelp: "Examples to research, not a personalized selection. The local ISIN list is limited and a share class may have several listings.",
+  },
+};
+
 const fields = [
   ["horizon", [["short", "short"], ["medium", "mediumHorizon"], ["long", "long"]]],
   ["risk", [["low", "low"], ["medium", "mediumRisk"], ["high", "high"]]],
@@ -85,9 +124,9 @@ const fields = [
   ["objective", [["growth", "growth"], ["income", "incomeObjective"], ["preserve", "preserve"]]],
 ];
 const emptyAnswers = { age: "", horizon: "", risk: "", loss: "", reserve: "", income: "", knowledge: "", objective: "" };
-const emptyHolding = () => ({ identifier: "", value: "", assetClass: "" });
+const emptyHolding = () => ({ identifier: "", name: "", value: "", assetClass: "", ter: "", currency: "" });
 const scenarioEquity = { cautious: 20, balanced: 60, dynamic: 80 };
-const assetClasses = ["equity", "bonds", "other", "unknown"];
+const assetClasses = ["equity", "bonds", "cash", "other", "unknown"];
 const formatPercent = (value) => `${value.toFixed(1)}%`;
 
 export default function PortfolioPage() {
@@ -99,7 +138,11 @@ export default function PortfolioPage() {
   const [holdings, setHoldings] = useState([emptyHolding()]);
   const [analysis, setAnalysis] = useState(null);
   const [holdingsError, setHoldingsError] = useState(false);
+  const [activeLookup, setActiveLookup] = useState(null);
+  const [transferMessage, setTransferMessage] = useState(null);
   const t = COPY[lang];
+  const x = EXTRA[lang];
+  const suggestions = activeLookup !== null && holdings[activeLookup]?.identifier.trim().length >= 2 ? searchInstruments(holdings[activeLookup].identifier) : [];
 
   useEffect(() => {
     try {
@@ -130,9 +173,51 @@ export default function PortfolioPage() {
   }
 
   function updateHolding(index, key, value) {
-    setHoldings((current) => current.map((item, i) => i === index ? { ...item, [key]: value } : item));
+    setHoldings((current) => current.map((item, i) => i === index ? { ...item, ...(key === "identifier" ? { name: "", assetClass: "" } : {}), [key]: value } : item));
     setAnalysis(null);
     setHoldingsError(false);
+  }
+
+  function selectInstrument(index, instrument) {
+    setHoldings((current) => current.map((item, i) => i === index ? {
+      ...item, identifier: instrument.ticker, name: instrument.name, assetClass: instrument.assetClass || item.assetClass,
+    } : item));
+    setActiveLookup(null);
+    setAnalysis(null);
+    setHoldingsError(false);
+  }
+
+  function exportCsv() {
+    try {
+      const csv = portfolioToCsv(holdings);
+      const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "portafoglio.csv";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setTransferMessage(null);
+    } catch {
+      setTransferMessage({ error: true, key: "csvExportError" });
+    }
+  }
+
+  async function importCsv(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      if (file.size > 100000) throw new Error("size");
+      const imported = portfolioFromCsv(await file.text());
+      if (holdings.some((item) => Object.values(item).some((value) => String(value).trim())) && !window.confirm(x.csvConfirm)) return;
+      setHoldings(imported);
+      setAnalysis(null);
+      setHoldingsError(false);
+      setActiveLookup(null);
+      setTransferMessage({ error: false, key: "csvSuccess" });
+    } catch {
+      setTransferMessage({ error: true, key: "csvInvalid" });
+    }
   }
 
   function analyze(event) {
@@ -150,15 +235,20 @@ export default function PortfolioPage() {
     <Navigation lang={lang} active="portfolio" />
     <h1 className="title">{t.title}</h1>
     <p className="subtitle">{t.intro}</p>
-    <p className="seasonResearchNotice">{t.privacy}</p>
+    <p className="seasonResearchNotice">{x.privacy}</p>
     {storageError && <p className="error" role="alert">{lang === "it" ? "Impossibile leggere la lingua salvata" : "Could not read the saved language"}: {storageError}</p>}
     <section className="portfolioSection" aria-labelledby="profile-title">
       <h2 id="profile-title">{t.profile}</h2><p>{t.profileHelp}</p>
       <form onSubmit={showScenario} className="portfolioForm">
-        <label>{t.age}<input type="number" min="18" max="120" step="1" required value={answers.age} onChange={(event) => updateAnswer("age", event.target.value)} /></label>
-        {fields.map(([key, options]) => <label key={key}>{t[key]}<select required value={answers[key]} onChange={(event) => updateAnswer(key, event.target.value)}>
-          <option value="">{t.choose}</option>{options.map(([value, label]) => <option key={value} value={value}>{t[label]}</option>)}
-        </select></label>)}
+        {[["time", ["horizon", "objective"]], ["riskGroup", ["risk", "loss"]], ["finances", ["reserve", "income", "knowledge"]]].map(([group, keys]) =>
+          <fieldset className="portfolioFieldset" key={group}><legend>{x[group]}</legend>
+            <div className="portfolioFieldGrid">
+              {group === "time" && <label>{t.age}<input type="number" min="18" max="120" step="1" required value={answers.age} onChange={(event) => updateAnswer("age", event.target.value)} /></label>}
+              {fields.filter(([key]) => keys.includes(key)).map(([key, options]) => <label key={key}>{t[key]}<select required value={answers[key]} onChange={(event) => updateAnswer(key, event.target.value)}>
+                <option value="">{t.choose}</option>{options.map(([value, label]) => <option key={value} value={value}>{x[label] || t[label]}</option>)}
+              </select></label>)}
+            </div>
+          </fieldset>)}
         <div><button className="button primary" type="submit">{t.calculate}</button></div>
       </form>
       {profileError && <p className="error" role="alert">{t.invalidAnswers}</p>}
@@ -166,20 +256,32 @@ export default function PortfolioPage() {
         {scenario.reason ? <><h3>{t.noScenario}</h3><p>{scenario.reason === "short" ? t.shortReason : t.reserveReason}</p></> : <>
           <h3>{t.scenario}: {t[scenario.scenario]}</h3>
           <p><strong>{t.equity}: {scenarioEquity[scenario.scenario]}% · {t.bonds}: {100 - scenarioEquity[scenario.scenario]}%</strong></p>
+          <p><strong>{x.explanation}:</strong> {scenario.drivers.map((key) => x[key]).join(" ")}</p>
           <p>{t.scenarioHelp}</p><p>{t.scenarioWarning}</p>
         </>}
+        {scenario.warnings.length > 0 && <><strong>{x.warnings}</strong><ul>{scenario.warnings.map((key) => <li key={key}>{x[key]}</li>)}</ul></>}
         <p>{t.context}</p>
       </div>}
     </section>
     <section className="portfolioSection" aria-labelledby="positions-title">
       <h2 id="positions-title">{t.positions}</h2><p>{t.positionsHelp}</p>
+      <p>{x.lookupHelp}</p>
       <form onSubmit={analyze}>
         {holdings.map((item, index) => <div className="portfolioHolding" key={index}>
-          <label>{t.identifier} {index + 1}<input required maxLength={20} autoComplete="off" value={item.identifier} onChange={(event) => updateHolding(index, "identifier", event.target.value)} /></label>
+          <div className="portfolioLookup" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setActiveLookup(null); }}><label>{x.lookup} {index + 1}<input required maxLength={200} autoComplete="off" value={item.identifier} onFocus={() => setActiveLookup(index)} onChange={(event) => { updateHolding(index, "identifier", event.target.value); setActiveLookup(index); }} /></label>
+            {activeLookup === index && item.identifier.trim().length >= 2 && <div className="portfolioSuggestions">
+              {suggestions.length ? suggestions.map((instrument) => <button type="button" key={instrument.ticker} onClick={() => selectInstrument(index, instrument)}>
+                <strong>{instrument.ticker}</strong>{instrument.name && ` · ${instrument.name}`}{instrument.isin && ` · ${instrument.isin}`}
+              </button>) : <span>{x.noMatches}</span>}
+            </div>}
+          </div>
+          <label>{x.name}<input maxLength={200} value={item.name} onChange={(event) => updateHolding(index, "name", event.target.value)} /></label>
           <label>{t.value} {index + 1}<input required type="number" min="0.01" step="any" value={item.value} onChange={(event) => updateHolding(index, "value", event.target.value)} /></label>
           <label>{t.assetClass} {index + 1}<select required value={item.assetClass} onChange={(event) => updateHolding(index, "assetClass", event.target.value)}>
-            <option value="">{t.choose}</option>{assetClasses.map((key) => <option key={key} value={key}>{t[key]}</option>)}
+            <option value="">{t.choose}</option>{assetClasses.map((key) => <option key={key} value={key}>{x[key] || t[key]}</option>)}
           </select></label>
+          <label>{x.ter}<input type="number" min="0" max="100" step="any" value={item.ter} onChange={(event) => updateHolding(index, "ter", event.target.value)} /></label>
+          <label>{x.currency}<input maxLength={3} value={item.currency} onChange={(event) => updateHolding(index, "currency", event.target.value.toUpperCase())} /></label>
           {holdings.length > 1 && <button className="button" type="button" aria-label={`${t.remove} ${index + 1}`} onClick={() => { setHoldings((current) => current.filter((_, i) => i !== index)); setAnalysis(null); setHoldingsError(false); }}>{t.remove}</button>}
         </div>)}
         <div className="portfolioActions">
@@ -187,28 +289,52 @@ export default function PortfolioPage() {
           <button className="button primary" type="submit">{t.analyze}</button>
         </div>
       </form>
-      {holdingsError && <p className="error" role="alert">{t.holdingsError}</p>}
+      <p>{x.csvHelp}</p>
+      <div className="portfolioActions">
+        <button className="button" type="button" onClick={exportCsv}>{x.csvExport}</button>
+        <label className="button portfolioImport">{x.csvImport}<input type="file" accept=".csv,text/csv" onChange={importCsv} /></label>
+      </div>
+      {transferMessage && <p className={transferMessage.error ? "error" : ""} role={transferMessage.error ? "alert" : "status"}>{x[transferMessage.key]}</p>}
+      {holdingsError && <p className="error" role="alert">{t.holdingsError} {x.metadataError}</p>}
       {analysis && <div className="portfolioResult" role="status">
         <h3>{t.results}</h3>
-        <ul>{assetClasses.filter((key) => analysis.allocation[key] > 0).map((key) => <li key={key}>{t[key]}: <strong>{formatPercent(analysis.allocation[key])}</strong></li>)}</ul>
-        <ul>{analysis.positions.map((position) => <li key={position.identity}><strong>{position.id}</strong> · {t.weight}: {formatPercent(position.weight)} · {position.fund ? `${t.identified}: ${position.fund.ticker}` : position.isin ? t.unknownIsin : position.inCatalog ? t.knownTicker : t.unknownTicker}</li>)}</ul>
+        <ul>{assetClasses.filter((key) => analysis.allocation[key] > 0).map((key) => <li key={key}>{x[key] || t[key]}: <strong>{formatPercent(analysis.allocation[key])}</strong></li>)}</ul>
+        <ul>{analysis.positions.map((position) => <li key={position.identity}><strong>{position.id}</strong>{position.name && ` · ${position.name}`} · {t.weight}: {formatPercent(position.weight)} · {position.fund ? <>{t.identified}: <a href={position.fund.source} target="_blank" rel="noreferrer">{position.fund.ticker}</a></> : position.isin ? t.unknownIsin : position.inCatalog ? t.knownTicker : t.unknownTicker}</li>)}</ul>
+        <h3>{x.comparison}</h3>
+        {scenario?.scenario ? <>
+          <p>{x.comparisonHelp}</p>
+          <div className="portfolioBars">
+            {[["example", "example"], ["actual", "actual"]].map(([label, property]) => <div key={label}>
+              <strong>{x[label]}</strong>
+              <div className="portfolioBar" aria-hidden="true">{comparePortfolioAllocation(analysis, scenarioEquity[scenario.scenario]).map((row) =>
+                <span key={row.key} className={`portfolioBar-${row.key}`} style={{ width: `${row[property]}%` }} />)}</div>
+            </div>)}
+          </div>
+          <div className="portfolioTableWrap"><table className="portfolioTable">
+            <thead><tr><th>{t.assetClass}</th><th>{x.example}</th><th>{x.actual}</th><th>{x.difference}</th></tr></thead>
+            <tbody>{comparePortfolioAllocation(analysis, scenarioEquity[scenario.scenario]).map((row) => <tr key={row.key}><th scope="row"><span aria-hidden="true" className={`portfolioLegend portfolioBar-${row.key}`} />{x[row.key] || t[row.key]}</th><td>{formatPercent(row.example)}</td><td>{formatPercent(row.actual)}</td><td>{row.difference > 0 ? "+" : ""}{row.difference.toFixed(1)} pp</td></tr>)}</tbody>
+          </table></div>
+        </> : <p>{x.waiting}</p>}
+        <h3>{x.largest}: {formatPercent(analysis.largest)}</h3>
+        <p>{x.terAverage}: <strong>{analysis.ter.average == null ? x.notAvailable : formatPercent(analysis.ter.average)}</strong> · {x.coverage}: {formatPercent(analysis.ter.coverage)}</p>
+        <h3>{x.currencies}</h3><p>{x.currencyHelp}</p>
+        <ul>{Object.entries(analysis.currencies).map(([currency, weight]) => <li key={currency}>{currency === "unknown" ? t.unknown : currency}: {formatPercent(weight)}</li>)}</ul>
         <h3>{t.checks}</h3>
         <ul>
           {analysis.positions.some((position) => position.weight > 40) && <li>{t.concentration}</li>}
-          {analysis.positions.every((position) => position.assetClass === "equity") && <><li>{t.equityOnly}</li><li>{t.studyBonds}</li></>}
-          {analysis.positions.every((position) => position.assetClass === "bonds") && <><li>{t.bondsOnly}</li><li>{t.studyEquities}</li></>}
+          {analysis.positions.every((position) => position.assetClass === "equity") && <li>{t.equityOnly}</li>}
+          {analysis.positions.every((position) => position.assetClass === "bonds") && <li>{t.bondsOnly}</li>}
           {analysis.allocation.unknown > 0 && <li>{t.unknownClass}</li>}
           {analysis.positions.some((position) => position.fund?.key === "world") && analysis.positions.some((position) => position.fund?.key === "emerging") && <li>{t.possibleOverlap}</li>}
-          {scenario?.scenario && analysis.positions.every((position) => ["equity", "bonds"].includes(position.assetClass)) && <li>{t.scenarioComparison(formatPercent(analysis.allocation.equity), scenarioEquity[scenario.scenario])}</li>}
-          <li>{t.partial}</li><li>{t.overlap}</li><li>{t.compare}</li>
+          <li>{x.partial}</li><li>{t.overlap}</li><li>{t.compare}</li>
         </ul>
         <p>{t.unverified}</p>
       </div>}
     </section>
-    <section className="portfolioSection" aria-labelledby="examples-title">
-      <h2 id="examples-title">{t.examples}</h2><p>{t.examplesHelp}</p>
+    <details className="portfolioSection">
+      <summary><strong>{t.examples}</strong></summary><p>{x.examplesHelp}</p>
       <ul><li>{t.world}</li><li>{t.bondExample}</li><li>{t.emerging}</li></ul>
       <p>{t.sources}: <a href="https://www.borsaitaliana.it/borsa/etf/dettaglio.html?isin=IE00BK5BQT80" target="_blank" rel="noreferrer">VWCE</a> · <a href="https://www.blackrock.com/lu/professionals/en/products/291770" target="_blank" rel="noreferrer">AGGH</a> · <a href="https://www.ishares.com/it/investitori-privati/it/prodotti/264659/ishares-core-msci-em-imi-ucits-etf" target="_blank" rel="noreferrer">EIMI</a>.</p>
-    </section>
+    </details>
   </main>;
 }

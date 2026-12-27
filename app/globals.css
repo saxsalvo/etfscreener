@@ -92,10 +92,33 @@ select {
   color: var(--accent);
 }
 
-.portfolioForm,
 .portfolioHolding {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  align-items: end;
+  gap: 14px;
+}
+
+.portfolioForm {
+  display: grid;
+  gap: 14px;
+}
+
+.portfolioFieldset {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.portfolioFieldset legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+
+.portfolioFieldGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
   gap: 14px;
 }
@@ -140,6 +163,96 @@ select {
   border-radius: 10px;
   background: var(--panel-2);
   overflow-wrap: anywhere;
+}
+
+.portfolioSuggestions {
+  display: grid;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.portfolioSuggestions button {
+  padding: 8px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.portfolioSuggestions button:hover,
+.portfolioSuggestions button:focus-visible {
+  background: var(--panel);
+}
+
+.portfolioSuggestions span {
+  padding: 8px;
+}
+
+.portfolioImport {
+  cursor: pointer;
+}
+
+.portfolioImport input {
+  display: block;
+  max-width: 220px;
+  margin-top: 6px;
+}
+
+.portfolioBars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.portfolioBar {
+  display: flex;
+  height: 22px;
+  margin: 8px 0;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--border);
+}
+
+.portfolioBar-equity { background: #3478c8; }
+.portfolioBar-bonds { background: #49a389; }
+.portfolioBar-cash { background: #d3a844; }
+.portfolioBar-other { background: #9c77bd; }
+.portfolioBar-unknown { background: #8d99a6; }
+
+.portfolioLegend {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 7px;
+  border-radius: 2px;
+}
+
+.portfolioTableWrap {
+  overflow-x: auto;
+}
+
+.portfolioTable {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.portfolioTable th,
+.portfolioTable td {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+@media (max-width: 600px) {
+  .portfolioFieldGrid,
+  .portfolioBars {
+    grid-template-columns: 1fr;
+  }
 }
 
 .langSwitch {
