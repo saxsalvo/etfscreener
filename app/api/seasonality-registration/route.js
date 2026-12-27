@@ -11,16 +11,19 @@ export async function GET(request) {
   const ticker = (params.get("ticker") || "").trim().toUpperCase();
   const start = params.get("start");
   const end = params.get("end");
+  const costPct = Number(params.get("costPct") ?? 0);
   const first = parseCalendarDate(start);
   const last = parseCalendarDate(end);
   const today = new Date().toISOString().slice(0, 10);
-  if (!ALL_FAMOUS_ETF_TICKERS.includes(ticker) || first == null || last == null || last <= first || last - first > 366 * 86400000 || last >= parseCalendarDate(today)) {
+  if (!ALL_FAMOUS_ETF_TICKERS.includes(ticker) || first == null || last == null || last <= first || last - first > 366 * 86400000 || last >= parseCalendarDate(today) ||
+      !Number.isFinite(costPct) || costPct < 0 || costPct >= 100) {
     return NextResponse.json({ error: "Ticker o finestra completata non validi" }, { status: 400 });
   }
   try {
     const chart = await withTimeout(yahooFinance.chart(ticker, { period1: new Date(first), interval: "1d", return: "array" }, NO_VALIDATE), 25000, `storico ${ticker}`);
     const history = prepareResearchHistory(chart?.quotes || [], [], today);
-    return NextResponse.json({ ticker, startDate: start, endDate: end, asOf: today, missingAdjusted: history.missingAdjusted, ...researchRealizedWindow(history, start, end) });
+    history.costPct = costPct;
+    return NextResponse.json({ ticker, startDate: start, endDate: end, costPct, asOf: today, missingAdjusted: history.missingAdjusted, ...researchRealizedWindow(history, start, end) });
   } catch (error) {
     return NextResponse.json({ error: error?.message || String(error) }, { status: 502 });
   }

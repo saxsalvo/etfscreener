@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { ALL_FAMOUS_ETF_TICKERS } from "../../../lib/etfs";
 import { cacheGet, cacheSet } from "../../../lib/cache";
 import { yahooFinance, withTimeout, NO_VALIDATE, normalizeDateValue, normalizeExpenseRatio } from "../../../lib/yahoo";
-import { addResearchPaths, parseCalendarDate, prepareResearchHistory, researchAdmission, researchBaseline, researchBenchmarkComparison, researchCandidateZones, researchCorrelation, researchCurrentContext, researchFilteredSummary, researchHoldout, researchPeriod, researchRangeSensitivity, researchSeriesQuality, researchStability, researchYearAudit } from "../../../lib/seasonality-research";
+import { addResearchPaths, parseCalendarDate, prepareResearchHistory, researchAdmission, researchBaseline, researchBenchmarkComparison, researchCandidateZones, researchCorrelation, researchCurrentContext, researchFilteredSummary, researchHoldout, researchPeriod, researchRangeSensitivity, researchSeriesQuality, researchStability, researchWalkForward, researchYearAudit } from "../../../lib/seasonality-research";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -93,6 +93,8 @@ export async function GET(request) {
   const minSuccess = Number(params.get("minSuccess") ?? 60);
   const minAverageParam = params.get("minAverage");
   const minAverage = minAverageParam == null ? null : Number(minAverageParam);
+  const costPct = Number(params.get("costPct") ?? 0);
+  const walkForward = params.get("walkForward") === "1";
   const today = new Date().toISOString().slice(0, 10);
   const first = parseCalendarDate(start);
   const last = parseCalendarDate(end);
@@ -105,6 +107,7 @@ export async function GET(request) {
       (mode === "search" && last - first > 93 * DAY) ||
       !Number.isFinite(coverage) || coverage < 50 || coverage > 100 ||
       !Number.isFinite(minSuccess) || minSuccess < 0 || minSuccess > 100 ||
+      !Number.isFinite(costPct) || costPct < 0 || costPct >= 100 ||
       !Number.isInteger(splitYear) || splitYear < 1970 || splitYear >= new Date(now).getUTCFullYear() ||
       (minAverageParam != null && (!minAverageParam.trim() || !Number.isFinite(minAverage)))) {
     return NextResponse.json({ error: "Parametri non validi: date future entro un anno, intervallo di ricerca massimo 93 giorni e soglie valide." }, { status: 400 });
@@ -122,6 +125,7 @@ export async function GET(request) {
     if (!chartResult.value?.quotes?.length) throw new Error(`Storico ${ticker} vuoto`);
     let benchmarkError = benchmarkResult.status === "rejected" ? String(benchmarkResult.reason?.message || benchmarkResult.reason) : null;
     const history = prepareResearchHistory(chartResult.value.quotes, benchmarkResult.status === "fulfilled" ? benchmarkResult.value : [], today);
+    history.costPct = costPct;
     if (!history.prices.length) throw new Error(`Nessun prezzo di chiusura rettificato valido per ${ticker}`);
     const quality = researchSeriesQuality(history.prices);
     if (quality.status === "invalid") return NextResponse.json({
@@ -141,6 +145,7 @@ export async function GET(request) {
     const expenseRatio = normalizeExpenseRatio(null, summary);
     return NextResponse.json({
       ticker,
+      walkForward: walkForward ? researchWalkForward(history, start, end, options) : null,
       name: chartResult.value.meta?.longName || chartResult.value.meta?.shortName || null,
       currency: chartResult.value.meta?.currency || null,
       inceptionDate: inceptionDate ? inceptionDate.toISOString().slice(0, 10) : null,

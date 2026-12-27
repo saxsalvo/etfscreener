@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Navigation from "../navigation.js";
 import PortfolioLedger from "./ledger.js";
 import { analyzeHoldings, comparePortfolioAllocation, illustrativeScenario, portfolioFromCsv, portfolioToCsv, searchInstruments } from "../../lib/portfolio-configurator.js";
+import { parsePositionDraft } from "../../lib/portfolio-draft.js";
 
 const COPY = {
   it: {
@@ -141,6 +142,9 @@ export default function PortfolioPage() {
   const [holdingsError, setHoldingsError] = useState(false);
   const [activeLookup, setActiveLookup] = useState(null);
   const [transferMessage, setTransferMessage] = useState(null);
+  const [savedHoldings, setSavedHoldings] = useState(() => JSON.stringify([emptyHolding()]));
+  const [draftMessage, setDraftMessage] = useState("");
+  const [ledgerDirty, setLedgerDirty] = useState(false);
   const t = COPY[lang];
   const x = EXTRA[lang];
   const suggestions = activeLookup !== null && holdings[activeLookup]?.identifier.trim().length >= 2 ? searchInstruments(holdings[activeLookup].identifier) : [];
@@ -155,6 +159,53 @@ export default function PortfolioPage() {
   }, []);
 
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+
+  useEffect(() => {
+    const changed = Object.values(answers).some(Boolean) || JSON.stringify(holdings) !== savedHoldings || ledgerDirty;
+    if (!changed) return;
+    const beforeUnload = (event) => { event.preventDefault(); event.returnValue = ""; };
+    const onLink = (event) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target.closest("a[href]");
+      if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
+      const destination = new URL(link.href, window.location.href);
+      if (destination.origin === window.location.origin && destination.pathname === window.location.pathname && destination.search === window.location.search) return;
+      if (!window.confirm(lang === "it" ? "Ci sono modifiche non salvate nel portafoglio. Uscire comunque?" : "There are unsaved portfolio changes. Leave anyway?")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    document.addEventListener("click", onLink, true);
+    return () => { window.removeEventListener("beforeunload", beforeUnload); document.removeEventListener("click", onLink, true); };
+  }, [answers, holdings, savedHoldings, ledgerDirty, lang]);
+
+  function positionDraft(action) {
+    const key = "portfolio-positions-draft-v1";
+    try {
+      if (action === "save") {
+        const text = JSON.stringify({ version: 1, holdings });
+        parsePositionDraft(text);
+        localStorage.setItem(key, text);
+        setSavedHoldings(JSON.stringify(holdings));
+      } else if (action === "restore") {
+        const text = localStorage.getItem(key);
+        if (!text) throw new Error(lang === "it" ? "Nessuna bozza salvata" : "No saved draft");
+        const restored = parsePositionDraft(text);
+        if (JSON.stringify(holdings) !== savedHoldings && !window.confirm(lang === "it" ? "Sostituire le posizioni non salvate?" : "Replace unsaved positions?")) return;
+        setHoldings(restored);
+        setSavedHoldings(JSON.stringify(restored));
+        setAnalysis(null);
+      } else {
+        if (!window.confirm(lang === "it" ? "Eliminare la bozza delle posizioni da questo browser?" : "Delete the position draft from this browser?")) return;
+        localStorage.removeItem(key);
+        setSavedHoldings(JSON.stringify([emptyHolding()]));
+      }
+      setDraftMessage({ error: false, text: lang === "it" ? "Operazione sulla bozza completata." : "Draft operation completed." });
+    } catch (error) {
+      setDraftMessage({ error: true, text: `${lang === "it" ? "Bozza non disponibile" : "Draft unavailable"}: ${error.message}` });
+    }
+  }
 
   function updateAnswer(key, value) {
     setAnswers((current) => ({ ...current, [key]: value }));
@@ -236,7 +287,7 @@ export default function PortfolioPage() {
     <Navigation lang={lang} active="portfolio" />
     <h1 className="title">{t.title}</h1>
     <p className="subtitle">{t.intro}</p>
-    <p className="seasonResearchNotice">{x.privacy}</p>
+    <p className="seasonResearchNotice">{lang === "it" ? "Risposte, posizioni e operazioni restano nel browser. Per conservarle puoi salvare volontariamente le posizioni e il registro su questo dispositivo o esportarli; le risposte al questionario non vengono salvate. Le bozze locali sono leggibili da chi ha accesso al browser. Per i calcoli richiesti sono inviati solo i ticker." : "Answers, positions and transactions stay in the browser. You may explicitly save positions and the ledger on this device or export them; questionnaire answers are not saved. Local drafts can be read by anyone with access to this browser. Only tickers are sent for requested calculations."}</p>
     {storageError && <p className="error" role="alert">{lang === "it" ? "Impossibile leggere la lingua salvata" : "Could not read the saved language"}: {storageError}</p>}
     <section className="portfolioSection" aria-labelledby="profile-title">
       <h2 id="profile-title">{t.profile}</h2><p>{t.profileHelp}</p>
@@ -291,6 +342,13 @@ export default function PortfolioPage() {
         </div>
       </form>
       <p>{x.csvHelp}</p>
+      <p>{lang === "it" ? "Bozza locale facoltativa delle posizioni, anche incomplete; non include il questionario." : "Optional local position draft, including incomplete entries; it excludes the questionnaire."}</p>
+      <div className="portfolioActions">
+        <button className="button" type="button" onClick={() => positionDraft("save")}>{lang === "it" ? "Salva bozza posizioni" : "Save position draft"}</button>
+        <button className="button" type="button" onClick={() => positionDraft("restore")}>{lang === "it" ? "Ripristina bozza" : "Restore draft"}</button>
+        <button className="button" type="button" onClick={() => positionDraft("delete")}>{lang === "it" ? "Elimina bozza" : "Delete draft"}</button>
+      </div>
+      {draftMessage && <p className={draftMessage.error ? "error" : ""} role={draftMessage.error ? "alert" : "status"}>{draftMessage.text}</p>}
       <div className="portfolioActions">
         <button className="button" type="button" onClick={exportCsv}>{x.csvExport}</button>
         <label className="button portfolioImport">{x.csvImport}<input type="file" accept=".csv,text/csv" onChange={importCsv} /></label>
@@ -332,7 +390,7 @@ export default function PortfolioPage() {
         <p>{t.unverified}</p>
       </div>}
     </section>
-    <PortfolioLedger lang={lang} />
+    <PortfolioLedger lang={lang} onDirtyChange={setLedgerDirty} />
     <details className="portfolioSection">
       <summary><strong>{t.examples}</strong></summary><p>{x.examplesHelp}</p>
       <ul><li>{t.world}</li><li>{t.bondExample}</li><li>{t.emerging}</li></ul>

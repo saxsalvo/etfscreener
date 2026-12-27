@@ -12,6 +12,7 @@ export default function EducationPage() {
   const [lang, setLang] = useState("it");
   const [storageError, setStorageError] = useState("");
   const [quiz, setQuiz] = useState(() => newQuiz("basics"));
+  const [helpTopic, setHelpTopic] = useState("");
   const text = (italian, english) => lang === "en" ? english : italian;
   const module = EDUCATION_MODULES.find((item) => item.id === quiz.moduleId);
   const quizTitle = quiz.moduleId === "all" ? text("Quiz completo", "Full quiz") : module.title[lang];
@@ -63,6 +64,17 @@ export default function EducationPage() {
     </header>
     <p className="seasonResearchNotice">{text("Contenuti didattici generali, non consigli di investimento. Risposte e punteggi restano nella pagina: non vengono salvati né inviati a servizi esterni.", "General educational content, not investment advice. Answers and scores stay on this page: they are not saved or sent to external services.")}</p>
     {storageError && <p className="error" role="alert">{text("Impossibile leggere la lingua salvata", "Could not read the saved language")}: {storageError}</p>}
+
+    <details className="educationLesson">
+      <summary>{text("Guida rapida: chiedi un concetto", "Quick guide: explore a concept")}</summary>
+      <p>{text("È una guida locale con risposte predefinite, non un'AI generativa. Non riceve dati del portafoglio e non sceglie ETF.", "This is a local guide with predefined answers, not generative AI. It receives no portfolio data and does not choose ETFs.")}</p>
+      <label>{text("Argomento", "Topic")} <select value={helpTopic} onChange={(event) => setHelpTopic(event.target.value)}>
+        <option value="">{text("Seleziona", "Select")}</option><option value="etf">{text("Cos'è un ETF?", "What is an ETF?")}</option><option value="fees">{text("Quali costi controllare?", "Which costs should I check?")}</option><option value="choice">{text("Quale ETF comprare?", "Which ETF should I buy?")}</option>
+      </select></label>
+      {helpTopic === "etf" && <p>{text("Un ETF è un fondo negoziato in borsa che può detenere azioni, obbligazioni o altre attività. Può seguire un indice o essere gestito attivamente; diversificazione e rischi dipendono da ciò che contiene.", "An ETF is an exchange-traded fund that may hold stocks, bonds or other assets. It may track an index or be actively managed; diversification and risks depend on its holdings.")} <a href="https://www.investor.gov/introduction-investing/general-resources/news-alerts/alerts-bulletins/investor-bulletins-24" target="_blank" rel="noreferrer">Investor.gov · 23/02/2023</a>.</p>}
+      {helpTopic === "fees" && <p>{text("Oltre ai costi correnti del fondo, verifica commissioni del broker e differenza denaro-lettera. Il TER già riflesso nel prezzo non va sottratto una seconda volta dai rendimenti storici.", "Besides ongoing fund expenses, check broker commissions and the bid-ask spread. Expenses already reflected in price must not be subtracted again from historical returns.")} <a href="https://www.investor.gov/introduction-investing/general-resources/news-alerts/alerts-bulletins/investor-bulletins/mutual-fund-and-etf-fees-and-expenses-investor-bulletin" target="_blank" rel="noreferrer">Investor.gov · 23/07/2025</a>.</p>}
+      {helpTopic === "choice" && <p>{text("Non disponibile: questa guida non conosce la tua situazione e non formula raccomandazioni. Confronta documenti, costi e rischi e, se necessario, rivolgiti a un professionista.", "Unavailable: this guide does not know your circumstances and does not make recommendations. Compare documents, costs and risks and consult a professional if needed.")}</p>}
+    </details>
 
     <section id="education-path" className="educationPath" aria-labelledby="education-path-title">
       <h2 id="education-path-title">{text("Scegli un argomento", "Choose a topic")}</h2>

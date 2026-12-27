@@ -12,7 +12,7 @@ export async function GET(request) {
   if (!ticker || !ALL_FAMOUS_ETF_TICKERS.includes(ticker)) {
     return NextResponse.json({ error: "Ticker non presente nel catalogo" }, { status: 400 });
   }
-  const key = `comparison-history:${ticker}`;
+  const key = `comparison-history:v2:${ticker}`;
   const cached = cacheGet(key, 60 * 60 * 1000);
   if (cached && params.get("refresh") !== "1") return NextResponse.json(cached);
   try {
@@ -30,8 +30,13 @@ export async function GET(request) {
         adjustedPrice: Number.isFinite(quote.adjclose) && quote.adjclose > 0 ? quote.adjclose : null }))
       .sort((a, b) => a.date.localeCompare(b.date));
     if (prices.length < 2) throw new Error("Storico insufficiente");
-    const splits = (chart?.events?.splits || []).map((split) => new Date(split.date).toISOString().slice(0, 10));
-    const payload = { ticker, currency: chart?.meta?.currency || null, prices, splits, generatedAt: new Date().toISOString() };
+    const splitEvents = (chart?.events?.splits || []).map((split) => ({
+      date: new Date(split.date).toISOString().slice(0, 10),
+      numerator: Number.isFinite(split.numerator) && split.numerator > 0 ? split.numerator : null,
+      denominator: Number.isFinite(split.denominator) && split.denominator > 0 ? split.denominator : null,
+    }));
+    const splits = splitEvents.map((split) => split.date);
+    const payload = { ticker, currency: chart?.meta?.currency || null, prices, splits, splitEvents, generatedAt: new Date().toISOString() };
     return NextResponse.json(cacheSet(key, payload));
   } catch (error) {
     return NextResponse.json({ error: error?.message || String(error) }, { status: 502 });

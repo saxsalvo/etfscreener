@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { ALL_FAMOUS_ETF_TICKERS, getTickerCategories } from "../../../lib/etfs";
-import { yahooFinance, priceOf, pctReturn, normalizeExpenseRatio, normalizeDateValue, ageInYears, withTimeout, NO_VALIDATE } from "../../../lib/yahoo";
+import { yahooFinance, priceOf, normalizeExpenseRatio, normalizeDateValue, ageInYears, withTimeout, NO_VALIDATE } from "../../../lib/yahoo";
 import { cacheGet, cacheSet } from "../../../lib/cache";
 import { computeLongTermMetrics } from "../../../lib/technical-metrics";
 import { parseTickerSelection } from "../../../lib/etf-selection";
+import { screenerReturns } from "../../../lib/screener-returns";
+import { researchSeriesQuality } from "../../../lib/seasonality-research";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -101,11 +103,6 @@ function rollingDrawdown(closes) {
     if (drawdown < maxDrawdown) maxDrawdown = drawdown;
   }
   return maxDrawdown;
-}
-
-function priceOnOrBefore(quotes, targetDate) {
-  const quote = quoteOnOrBefore(quotes, targetDate);
-  return quote ? priceOf(quote) : null;
 }
 
 function quoteOnOrBefore(quotes, targetDate) {
@@ -218,7 +215,7 @@ function computeStatus({ trend, rsi14, positive20, distanceSma20, rvol, volatili
 }
 
 async function getOne(ticker, forceRefresh = false) {
-  const cacheKey = `quote:${ticker}:v6`;
+  const cacheKey = `quote:${ticker}:v7`;
   if (!forceRefresh) {
     const cached = cacheGet(cacheKey, CACHE_MS);
     if (cached) return cached;
@@ -233,39 +230,23 @@ async function getOne(ticker, forceRefresh = false) {
       withTimeout(yahooFinance.chart(ticker, { period1, interval: "1d", return: "array" }, NO_VALIDATE), 15000, "chart " + ticker),
     ]);
 
-    const quotes = (chart?.quotes || [])
-      .filter((q) => q.date && priceOf(q) != null)
+    const datedQuotes = (chart?.quotes || [])
+      .filter((q) => q.date && Number.isFinite(new Date(q.date).getTime()))
       .sort((a, b) => new Date(a.date) - new Date(b.date));
+    const quotes = datedQuotes.filter((q) => priceOf(q) != null);
+    const returns = screenerReturns(datedQuotes);
+    const priceQuality = researchSeriesQuality(quotes.filter((item) => Number.isFinite(item.adjclose) && item.adjclose > 0 && Number.isFinite(new Date(item.date).getTime()))
+      .map((item) => ({ time: new Date(item.date).getTime(), price: item.adjclose })));
 
     const last = quotes.length - 1;
     const current = last >= 0 ? priceOf(quotes[last]) : quote?.regularMarketPrice ?? null;
     const volumes = quotes.map((q) => q.volume ?? null).filter((value) => value != null && Number.isFinite(value));
     const closes = quotes.map((q) => priceOf(q)).filter((value) => value != null && Number.isFinite(value));
     const currentVolume = last >= 0 ? (quotes[last]?.volume ?? null) : null;
-    const at = (offset) => (last - offset >= 0 ? priceOf(quotes[last - offset]) : null);
-
     const lastDate = quotes[last]?.date ? new Date(quotes[last].date) : new Date();
     const monthTarget = new Date(lastDate);
     monthTarget.setUTCMonth(monthTarget.getUTCMonth() - 1);
     const monthAgoQuote = quoteOnOrBefore(quotes, monthTarget);
-    const monthAgoPrice = monthAgoQuote ? priceOf(monthAgoQuote) : null;
-
-    const oneYearTarget = new Date(lastDate);
-    oneYearTarget.setUTCFullYear(oneYearTarget.getUTCFullYear() - 1);
-    const oneYearAgoPrice = priceOnOrBefore(quotes, oneYearTarget);
-
-    const threeYearTarget = new Date(lastDate);
-    threeYearTarget.setUTCFullYear(threeYearTarget.getUTCFullYear() - 3);
-    const threeYearAgoPrice = priceOnOrBefore(quotes, threeYearTarget);
-
-    const fiveYearTarget = new Date(lastDate);
-    fiveYearTarget.setUTCFullYear(fiveYearTarget.getUTCFullYear() - 5);
-    const fiveYearAgoPrice = priceOnOrBefore(quotes, fiveYearTarget);
-
-    const tenYearTarget = new Date(lastDate);
-    tenYearTarget.setUTCFullYear(tenYearTarget.getUTCFullYear() - 10);
-    const tenYearAgoPrice = priceOnOrBefore(quotes, tenYearTarget);
-
     const sma20 = computeSma(closes, 20);
     const sma50 = computeSma(closes, 50);
     const sma200 = computeSma(closes, 200);
@@ -337,7 +318,7 @@ async function getOne(ticker, forceRefresh = false) {
       volatility20d,
       distance52wHigh,
       maxDrawdown52w: drawdown52w,
-      monthReturn: pctReturn(current, monthAgoPrice),
+      monthReturn: returns.monthReturn,
       quality,
     });
 
@@ -354,17 +335,20 @@ async function getOne(ticker, forceRefresh = false) {
       netAssets: quote?.netAssets ?? null,
       ter,
       price: current,
-      dailyReturn: pctReturn(current, at(1)),
-      threeDayReturn: pctReturn(current, at(3)),
-      weekReturn: pctReturn(current, at(5)),
-      monthReturn: pctReturn(current, monthAgoPrice),
-      fiveDayReturn: pctReturn(current, at(5)),
+      dailyReturn: returns.dailyReturn,
+      threeDayReturn: returns.threeDayReturn,
+      weekReturn: returns.weekReturn,
+      monthReturn: returns.monthReturn,
+      fiveDayReturn: returns.fiveDayReturn,
       monthStartDate: monthAgoQuote?.date || null,
-      quarterReturn: pctReturn(current, at(60)),
-      year1Return: pctReturn(current, oneYearAgoPrice),
-      year3Return: pctReturn(current, threeYearAgoPrice),
-      year5Return: pctReturn(current, fiveYearAgoPrice),
-      year10Return: pctReturn(current, tenYearAgoPrice),
+      quarterReturn: returns.quarterReturn,
+      year1Return: returns.year1Return,
+      year3Return: returns.year3Return,
+      year5Return: returns.year5Return,
+      year10Return: returns.year10Return,
+      returnPriceBasis: "adjusted_close",
+      missingAdjusted: returns.missingAdjusted,
+      priceQuality,
       rsi14,
       sma20,
       sma50,

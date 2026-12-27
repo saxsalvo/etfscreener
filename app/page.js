@@ -7,11 +7,12 @@ import { mergeVisibleColumns } from "../lib/visible-columns.js";
 import { CUSTOM_METRICS, normalizeProfile, PROFILE_METRICS } from "../lib/investment-status.js";
 import { screeningInsights, isKnownLeveraged } from "../lib/screening-insights.js";
 import { categoryLabel } from "../lib/category-labels.js";
-import { groupListings, screenerGroup, trendStrength } from "../lib/screener-presentation.js";
+import { fundFacts, groupListings, screenerGroup, trendStrength } from "../lib/screener-presentation.js";
 import Navigation from "./navigation.js";
 import LoadingIndicator from "./loading-indicator.js";
 import PortfolioTools from "./portfolio-tools.js";
 import WatchlistManager from "./watchlist-manager.js";
+import useModalFocus from "./use-modal-focus.js";
 
 const PAGE_SIZE = 25;
 const CAPITAL_FLOW_LIMIT = 10;
@@ -1237,6 +1238,7 @@ export default function Home() {
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [retrying, setRetrying] = useState(false);
   const [loaded, setLoaded] = useState(0);
   const [error, setError] = useState("");
   const [sort, setSort] = useState({ key: "score", dir: -1 });
@@ -1447,6 +1449,30 @@ export default function Home() {
       if (e.name !== "AbortError") setError(e.message || String(e));
     } finally {
       if (abortRef.current === controller) setLoading(false);
+    }
+  }
+
+  async function retryData() {
+    const tickers = rows.filter((row) => !row.ok || row.priceQuality?.status === "invalid" || row.missingAdjusted > 0).map((row) => row.ticker);
+    if (!tickers.length) return;
+    setRetrying(true);
+    setError("");
+    try {
+      for (let index = 0; index < tickers.length; index += 50) {
+        const symbols = tickers.slice(index, index + 50);
+        const response = await fetch(`/api/etfs?tickers=${encodeURIComponent(symbols.join(","))}&refresh=1`, { cache: "no-store" });
+        if (!response.ok) throw new Error(`API ETF ${response.status}`);
+        const result = await response.json();
+        if (!Array.isArray(result.data) || result.data.length !== symbols.length) throw new Error(lang === "it" ? "Risposta incompleta" : "Incomplete response");
+        const updates = new Map(result.data.map((row) => [row.ticker, row]));
+        if (symbols.some((ticker) => !updates.has(ticker))) throw new Error(lang === "it" ? "Ticker mancanti nella risposta" : "Tickers missing from response");
+        setRows((current) => current.map((row) => updates.get(row.ticker) || row));
+        setLastBatchAt(result.generatedAt || null);
+      }
+    } catch (error) {
+      setError(`${lang === "it" ? "Nuovo tentativo non riuscito" : "Retry failed"}: ${error.message}`);
+    } finally {
+      setRetrying(false);
     }
   }
 
@@ -1719,6 +1745,7 @@ export default function Home() {
     if (key === "name") return <td className="name screenerSticky">
       <button type="button" className="fundDetailButton" onClick={() => setInstrumentModal(row)}>{row.name || row.ticker}</button>
       <small>{row.ticker}{row.listings?.length > 1 ? ` · ${row.listings.map((item) => item.exchange || item.ticker).join(" / ")}` : row.exchange ? ` · ${row.exchange}` : ""}</small>
+      {(row.priceQuality?.status === "invalid" || row.missingAdjusted > 0) && <small className="error">{lang === "it" ? "Verifica qualità dati" : "Check data quality"}</small>}
     </td>;
     if (key === "category") {
       if (viewMode === "simple") return <td>{["SMEA.MI", "EUNK.DE"].includes(row.ticker) ? (lang === "it" ? "Azioni europee" : "European equities") : groupLabels[screenerGroup(row)]}<small className="screenerSubtext">{(row.categories || []).filter((category) => !["europeUCITS", "extendedEuropeUCITS", "liquidGlobalEtfs", "requestedEtfs", "requestedEtfs2", "extendedOther"].includes(category)).slice(0, 1).map((category) => categoryLabel(category, lang))}</small></td>;
@@ -1855,6 +1882,12 @@ export default function Home() {
 
       <Navigation lang={lang} active="screener" />
 
+      <details className="seasonOverview">
+        <summary>{lang === "it" ? "Da dove iniziare?" : "Where should I start?"}</summary>
+        <p>{lang === "it" ? "Scegli un percorso: impara i concetti, confronta i dati disponibili o esplora il tuo portafoglio. Nessun percorso suggerisce cosa acquistare." : "Choose a path: learn the concepts, compare available data, or explore your portfolio. None suggests what to buy."}</p>
+        <div className="actions"><Link className="button" href="/education">{lang === "it" ? "1. Imparare" : "1. Learn"}</Link><button type="button" className="button" onClick={() => setPortfolioToolsOpen(true)}>{lang === "it" ? "2. Confrontare" : "2. Compare"}</button><Link className="button" href="/portfolio">{lang === "it" ? "3. Portafoglio" : "3. Portfolio"}</Link></div>
+      </details>
+
       <section className="screenerSearch">
         <h2>{lang === "it" ? "Cosa cerchi?" : "What are you looking for?"}</h2>
         <div className="actions" role="group" aria-label={lang === "it" ? "Gruppo di strumenti" : "Instrument group"}>
@@ -1945,7 +1978,7 @@ export default function Home() {
         <div className="actions">
         {viewMode === "expert" && <button className="button" onClick={() => setColumnPickerOpen(true)}>{t.selectColumnsButton}</button>}
         <button className="button" onClick={clearFilters}>{t.resetFilters}</button>
-        <button className="button" onClick={() => loadAll(true)}>{t.refreshQuotes}</button>
+        <button className="button" disabled={retrying} onClick={() => loadAll(true)}>{t.refreshQuotes}</button>
         <button className="button primary" onClick={() => setFlowOpen(true)}>{t.capitalFlows}</button>
         <button className="button primary" onClick={() => setSimulationsOpen(true)}>{t.simulations} ({simulations.length})</button>
         <button className="button" onClick={() => setPortfolioToolsOpen(true)}>{lang === "it" ? "Confronto e PAC" : "Compare and save"}</button>
@@ -1962,7 +1995,7 @@ export default function Home() {
       </details>
 
       <div className="hint">{lang === "it" ? "Replica, distribuzione, copertura valutaria ed ETN non sono disponibili; l'esclusione usa solo le categorie note e può essere incompleta." : "Replication, distribution, currency hedging and ETNs are unavailable; exclusion uses only known categories and may be incomplete."}</div>
-      <div className="hint">{lang === "it" ? "I rendimenti sono sui prezzi disponibili e possono escludere dividendi. L'esempio del costo annuo è indicativo, incluso nei costi del fondo e non comprende altre spese o imposte." : "Returns use available prices and may exclude dividends. The annual-cost example is illustrative, included in fund expenses and excludes other fees and taxes."}</div>
+      <div className="hint">{lang === "it" ? "I rendimenti usano chiusure rettificate Yahoo, senza sostituire i dati mancanti. Le rettifiche dipendono dal fornitore e non includono imposte o costi di negoziazione. Il prezzo e gli indicatori tecnici seguono le chiusure disponibili." : "Returns use Yahoo adjusted closes without replacing missing data. Adjustments depend on the provider and exclude taxes and trading costs. Price and technical indicators use available closes."}</div>
       <details className="dataStatus">
         <summary>{lang === "it" ? "Come leggere la forza del trend" : "How to read trend strength"}</summary>
         <p>{lang === "it" ? "Il prezzo viene confrontato con le medie delle ultime 20, 50 e 200 sedute. Sopra tutte indica trend positivo, sotto o pari a tutte debole; negli altri casi è neutro. È una fotografia del passato, non un consiglio né una previsione." : "Price is compared with its 20-, 50- and 200-session averages. Above all means positive, at or below all weak; otherwise neutral. This describes the past, not advice or a forecast."}</p>
@@ -1974,6 +2007,8 @@ export default function Home() {
         <p>{lang === "it" ? "Ultima risposta API" : "Last API response"}: {lastBatchAt ? new Date(lastBatchAt).toLocaleString(lang) : "-"} · {lang === "it" ? "Cache quotazioni fino a 10 minuti; la data di seduta non coincide necessariamente con l'aggiornamento." : "Quote cache up to 10 minutes; session date is not necessarily the retrieval time."}</p>
         <p>{lang === "it" ? "Ticker con errore" : "Tickers with errors"}: {rows.filter((row) => !row.ok).length}. {lang === "it" ? "Un errore non conferma un delisting." : "An error does not confirm a delisting."}</p>
         <p>{lang === "it" ? "Quotazione mancante tra le risposte valide" : "Missing price among valid responses"}: {rows.filter((row) => row.ok && !Number.isFinite(row.price)).length}</p>
+        <p>{lang === "it" ? "Serie sospette" : "Suspicious series"}: {rows.filter((row) => row.priceQuality?.status === "invalid").length} · {lang === "it" ? "serie troppo brevi per il controllo" : "series too short for the check"}: {rows.filter((row) => row.priceQuality?.status === "insufficient").length} · {lang === "it" ? "strumenti con rettifiche mancanti" : "instruments with missing adjustments"}: {rows.filter((row) => row.missingAdjusted > 0).length}. {lang === "it" ? "Controllo euristico: può segnalare anche eventi reali." : "Heuristic check: real events can also be flagged."}</p>
+        <button className="button small" disabled={loading || retrying || !rows.some((row) => !row.ok || row.priceQuality?.status === "invalid" || row.missingAdjusted > 0)} onClick={retryData}>{retrying ? (lang === "it" ? "Nuovo tentativo…" : "Retrying…") : (lang === "it" ? "Ritenta errori e serie da verificare" : "Retry failures and flagged series")}</button>
         {rows.some((row) => !row.ok) && <details><summary>{lang === "it" ? "Mostra errori" : "Show errors"}</summary><ul>{rows.filter((row) => !row.ok).map((row) => <li key={row.ticker}>{row.ticker}: {row.error || (lang === "it" ? "errore sconosciuto" : "unknown error")}</li>)}</ul></details>}
         <Link href="/future-seasonality" className="button">{lang === "it" ? "Analizza stagionalità watchlist" : "Analyze watchlist seasonality"}</Link>
       </details>
@@ -2415,12 +2450,28 @@ function SimulationsModal({ t, lang, simulations, rows, onClose, onRemove }) {
 }
 
 function InstrumentModal({ row, lang, t, watchlist, onToggleWatchlist, onSelect, onSimulate, onClose }) {
+  const modalRef = useModalFocus(onClose);
   const trend = trendStrength(row);
+  const facts = fundFacts(row);
+  const unknown = lang === "it" ? "Non disponibile" : "Unavailable";
   return <div className="modalBackdrop" onMouseDown={onClose}>
-    <div className="modal" role="dialog" aria-modal="true" aria-label={row.name || row.ticker} onMouseDown={(event) => event.stopPropagation()}>
+    <div ref={modalRef} tabIndex={-1} className="modal" role="dialog" aria-modal="true" aria-label={row.name || row.ticker} onMouseDown={(event) => event.stopPropagation()}>
       <div className="modalHead"><div><h2>{row.name || row.ticker}</h2><p>{row.ticker} · {row.exchange || "-"} · {row.currency || "-"}</p></div><button className="button" onClick={onClose}>{t.modalClose}</button></div>
       <p className="hint">{lang === "it" ? "Dati della quotazione selezionata, non combinati con le altre borse." : "Data belong to the selected listing and are not combined across exchanges."}</p>
       {row.listings?.length > 1 && <div><strong>{lang === "it" ? "Quotazioni disponibili nei risultati" : "Listings available in results"}</strong><div className="actions">{row.listings.map((item) => <button key={item.ticker} className={`button small ${item.ticker === row.ticker ? "primary" : ""}`} onClick={() => onSelect(item)}>{item.ticker} · {item.exchange || "—"} · {item.currency || "—"}</button>)}</div></div>}
+      <h3>{lang === "it" ? "Scheda del fondo" : "Fund facts"}</h3>
+      <dl>
+        <dt>{lang === "it" ? "Esposizione indicativa" : "Indicative exposure"}</dt><dd>{(row.categories || []).length ? row.categories.map((category) => categoryLabel(category, lang)).join(" · ") : unknown}</dd>
+        <dt>ISIN</dt><dd>{facts.isin || unknown}</dd>
+        <dt>{lang === "it" ? "Distribuzione" : "Distribution"}</dt><dd>{facts.distribution === "accumulation" ? (lang === "it" ? "Accumulazione, indicata nel nome della classe locale; verificare la scheda" : "Accumulating, indicated in the local share-class name; check the fund document") : unknown}</dd>
+        <dt>{lang === "it" ? "Replica" : "Replication"}</dt><dd>{unknown}</dd>
+        <dt>{lang === "it" ? "Dimensione del fondo" : "Fund size"}</dt><dd>{row.netAssets == null ? unknown : `${formatAum(row.netAssets)} · ${lang === "it" ? "valuta non verificata" : "currency unverified"}`}</dd>
+        <dt>{lang === "it" ? "Seduta dei prezzi" : "Price session"}</dt><dd>{row.lastDate ? new Date(row.lastDate).toLocaleDateString(lang === "it" ? "it-IT" : "en-US") : unknown}</dd>
+        <dt>{lang === "it" ? "Fonte e aggiornamento" : "Source and retrieved"}</dt><dd>Yahoo Finance · {row.fetchedAt ? new Date(row.fetchedAt).toLocaleString(lang === "it" ? "it-IT" : "en-US") : unknown}</dd>
+      </dl>
+      {facts.source && <p><a href={facts.source} target="_blank" rel="noreferrer">{lang === "it" ? "Scheda della classe e documenti del fondo" : "Share-class factsheet and fund documents"}</a> · {lang === "it" ? "fonte locale, data di verifica non disponibile" : "local source, verification date unavailable"}</p>}
+      <p className="hint">{lang === "it" ? "Composizione effettiva, valuta degli strumenti sottostanti e documenti non sono verificati automaticamente." : "Actual holdings, underlying currency exposure and documents are not automatically verified."}</p>
+      {row.priceQuality && <p className="hint">{lang === "it" ? "Qualità della serie" : "Series quality"}: {row.priceQuality.status === "invalid" ? (lang === "it" ? "sospetta: verificare" : "suspicious: verify") : row.priceQuality.status === "insufficient" ? (lang === "it" ? "storico insufficiente per il controllo" : "insufficient history for the check") : (lang === "it" ? "nessuna anomalia rilevata dal controllo euristico" : "no anomaly detected by the heuristic")} · {lang === "it" ? "rettifiche mancanti" : "missing adjustments"}: {row.missingAdjusted ?? unknown}</p>}
       <p><strong>{t.columns.score}: {trend.score ?? "-"}/100 · {localizedTrendLabel(trend.label, t)}</strong></p>
       {trend.comparisons.length ? <ul className="statusReasonList">{[20, 50, 200].map((days, index) => <li key={days}>{lang === "it" ? "Il prezzo è" : "Price is"} {trend.comparisons[index] ? (lang === "it" ? "sopra" : "above") : (lang === "it" ? "sotto o pari a" : "at or below")} {lang === "it" ? "la media a" : "the average over"} {days} {lang === "it" ? "sedute" : "sessions"}.</li>)}</ul> : <p>{lang === "it" ? "Dati insufficienti per il trend." : "Insufficient data for the trend."}</p>}
       <details><summary>{lang === "it" ? "Formula e limiti" : "Formula and limits"}</summary><p>{lang === "it" ? "100 × medie sotto il prezzo / 3, arrotondato. Non considera entità del movimento, rischio o rendimenti futuri." : "100 × averages below price / 3, rounded. This ignores magnitude, risk and future returns."}</p></details>
