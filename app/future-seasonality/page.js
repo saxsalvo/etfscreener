@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ALL_FAMOUS_ETF_TICKERS, getTickerCategories } from "../../lib/etfs";
 import { categoryLabel } from "../../lib/category-labels";
-import { buildResearchTimeline, compareResearchCandidates } from "../../lib/seasonality-research";
-import { researchAdmissionReason, researchNotice, researchTheme } from "../../lib/seasonality-notices";
+import { buildResearchTimeline, compareResearchCandidates, parseCalendarDate, researchFunnel, researchQualityIssue } from "../../lib/seasonality-research";
+import { researchAdmissionReason, researchAssessment, researchNotice, researchTheme } from "../../lib/seasonality-notices";
 import Navigation from "../navigation.js";
 import LoadingIndicator from "../loading-indicator.js";
 
@@ -142,7 +142,9 @@ export default function FutureSeasonalityPage() {
   const [registrations, setRegistrations] = useState([]);
   const [registrationsLoaded, setRegistrationsLoaded] = useState(false);
   const [registrationError, setRegistrationError] = useState("");
+  const [sensitivityStates, setSensitivityStates] = useState({});
   const abortRef = useRef(null);
+  const registrationsRef = useRef([]);
   const t = I18N[lang];
   const text = (italian, english) => lang === "it" ? italian : english;
 
@@ -165,6 +167,8 @@ export default function FutureSeasonalityPage() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (!Array.isArray(parsed) || parsed.some((item) => !item || typeof item.ticker !== "string" || typeof item.startDate !== "string" || typeof item.endDate !== "string" || typeof item.registeredAt !== "string")) throw new Error("Registrazioni non valide");
+        if (parsed.some((item) => item.outcome != null && !validRegistrationOutcome(item.outcome))) throw new Error("Esiti registrati non validi");
+        registrationsRef.current = parsed;
         setRegistrations(parsed);
       }
       setRegistrationsLoaded(true);
@@ -224,8 +228,10 @@ export default function FutureSeasonalityPage() {
     setError("");
     setExportError("");
     setRetryNotice("");
+    setSensitivityStates({});
     setProgress({ done: 0, total: tickers.length, tickers, scope, startedAt: new Date().toISOString(), cancelled: false, mode, start, end, regime, trend, coverage, minSuccess, minAverage, splitYear });
     let cursor = 0;
+    const collected = [];
     await Promise.all(Array.from({ length: Math.min(3, tickers.length) }, async () => {
       while (cursor < tickers.length && !controller.signal.aborted) {
         const ticker = tickers[cursor++];
@@ -237,11 +243,13 @@ export default function FutureSeasonalityPage() {
           const data = await response.json();
           if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
           if (!Array.isArray(data.results)) throw new Error("Risultati API non validi");
-          const { results, ...metadata } = data;
+          const { results, snapshotId, ...metadata } = data;
           if (data.benchmarkError) setWarnings((current) => [...current, `${ticker}: ${data.benchmarkError}`]);
           if (data.missingAdjusted || data.missingBenchmarkAdjusted) setPriceWarnings((current) => [...current, `${ticker}: ETF ${data.missingAdjusted}, SPY ${data.missingBenchmarkAdjusted}`]);
-          if (!reference && mode === "search" && !data.eligibleWindows) setInsufficient((current) => current + 1);
-          setRows((current) => [...current, ...results.map((result) => ({ ticker, reference, name: data.name, ...result, qualifyingWindows: data.qualifyingWindows, firstPriceDate: data.firstPriceDate, lastPriceDate: data.lastPriceDate, fetchedAt: data.fetchedAt }))]);
+          if (!reference && mode === "search" && !data.eligibleWindows && data.quality?.status !== "invalid") setInsufficient((current) => current + 1);
+          const newRows = results.map((result) => ({ ticker, reference, name: data.name, ...result, snapshotId, qualifyingWindows: data.qualifyingWindows, firstPriceDate: data.firstPriceDate, lastPriceDate: data.lastPriceDate, fetchedAt: data.fetchedAt }));
+          collected.push(...newRows);
+          setRows((current) => [...current, ...newRows]);
           setReports((current) => [...current, { ...metadata, ticker, resultCount: results.length }]);
         } catch (e) {
           if (e.name !== "AbortError") {
@@ -253,9 +261,39 @@ export default function FutureSeasonalityPage() {
         }
       }
     }));
+    const admitted = collected.filter((item) => !item.reference && item.admission.eligible && item.snapshotId);
+    if (!controller.signal.aborted && mode === "search" && admitted.length <= 20) {
+      const byTicker = [...new Map(admitted.map((item) => [item.ticker, item.snapshotId])).entries()];
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(3, byTicker.length) }, async () => {
+        while (next < byTicker.length && !controller.signal.aborted) {
+          const [ticker, snapshotId] = byTicker[next++];
+          await runSensitivity(ticker, snapshotId, controller.signal);
+        }
+      }));
+    }
     setProgress((current) => ({ ...current, cancelled: controller.signal.aborted, finishedAt: new Date().toISOString() }));
     setRunning(false);
     if (abortRef.current === controller) abortRef.current = null;
+  }
+
+  async function runSensitivity(ticker, snapshotId, signal) {
+    setSensitivityStates((current) => ({ ...current, [ticker]: { loading: true } }));
+    try {
+      const query = new URLSearchParams({ ticker, sensitivity: snapshotId });
+      const response = await fetch(`/api/seasonality-research?${query}`, { signal, cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      if (!Array.isArray(data.results)) throw new Error("Risultati sensibilità non validi");
+      setRows((current) => current.map((item) => {
+        if (item.ticker !== ticker || item.snapshotId !== snapshotId) return item;
+        const sensitivity = data.results.find((result) => result.zoneStart === item.zoneStart && result.zoneEnd === item.zoneEnd);
+        return sensitivity ? { ...item, sensitivity } : item;
+      }));
+      setSensitivityStates((current) => ({ ...current, [ticker]: { done: true } }));
+    } catch (e) {
+      setSensitivityStates((current) => ({ ...current, [ticker]: { error: e.name === "AbortError" ? text("Verifica interrotta", "Check cancelled") : e.message || String(e) } }));
+    }
   }
 
   function prepareRetry() {
@@ -289,14 +327,29 @@ export default function FutureSeasonalityPage() {
       parameters: { mode: progress.mode, scope: progress.scope, tickers: progress.tickers, start: progress.start, end: progress.end, splitYear: progress.splitYear, regime: progress.regime, trend: progress.trend, coverage: progress.coverage, minSuccess: progress.minSuccess, minAverage: progress.minAverage },
       comparison: { ...item.comparison, observations: undefined }, admission: item.admission, stability: item.stability,
     };
-    const next = [...registrations, snapshot];
+    const next = [...registrationsRef.current, snapshot];
     try {
       localStorage.setItem(REGISTRATIONS_KEY, JSON.stringify(next));
+      registrationsRef.current = next;
       setRegistrations(next);
       setRegistrationError("");
     } catch (e) {
       setRegistrationError(`${text("Impossibile salvare la registrazione", "Unable to save registration")}: ${e.message}`);
     }
+  }
+
+  function saveRegistrationOutcome(item, index, data) {
+    if (data.ticker !== item.ticker || data.startDate !== item.startDate || data.endDate !== item.endDate) throw new Error(text("La risposta non corrisponde alla registrazione", "Response does not match the registration"));
+    const outcome = { entryDate: data.entryDate, exitDate: data.exitDate, returnPct: data.returnPct,
+      missingAdjusted: data.missingAdjusted, asOf: data.asOf, checkedAt: new Date().toISOString() };
+    if (!validRegistrationOutcome(outcome)) throw new Error(text("Risultato non valido", "Invalid result"));
+    const current = registrationsRef.current;
+    if (current[index]?.registeredAt !== item.registeredAt || current[index]?.ticker !== item.ticker) throw new Error(text("Registrazione cambiata durante la verifica", "Registration changed during verification"));
+    const next = current.map((entry, position) => position === index ? { ...entry, outcome } : entry);
+    localStorage.setItem(REGISTRATIONS_KEY, JSON.stringify(next));
+    registrationsRef.current = next;
+    setRegistrations(next);
+    setRegistrationError("");
   }
 
   async function exportExcel() {
@@ -342,6 +395,9 @@ export default function FutureSeasonalityPage() {
   const sortedRows = useMemo(() => rankedRows.filter((item) => item.admission.eligible).sort(compareResearchCandidates), [rankedRows]);
   const rejectedRows = useMemo(() => rankedRows.filter((item) => !item.admission.eligible), [rankedRows]);
   const metadataWarnings = useMemo(() => reports.filter((report) => report.metadataError || report.fx?.error), [reports]);
+  const invalidReports = useMemo(() => reports.filter((report) => report.quality?.status === "invalid"), [reports]);
+  const uncheckedReports = useMemo(() => reports.filter((report) => report.quality?.status === "insufficient"), [reports]);
+  const funnel = useMemo(() => progress ? researchFunnel(progress.tickers, reports, failures) : null, [progress, reports, failures]);
   const groups = useMemo(() => {
     const list = [];
     const themes = new Map();
@@ -375,10 +431,12 @@ export default function FutureSeasonalityPage() {
         <label>{text("Trend ETF precedente", "Prior ETF trend")}<select value={trend} onChange={(e) => setTrend(e.target.value)} disabled={running}><option value="all">{text("Tutti", "All")}</option><option value="up">{text("Positivo", "Positive")}</option><option value="down">{text("Nullo o negativo", "Flat or negative")}</option></select></label>
         <label>{text("Copertura minima (%)", "Minimum coverage (%)")}<input type="number" min="50" max="100" step="1" value={coverage} onChange={(e) => setCoverage(e.target.value)} disabled={running} required /></label>
         {mode === "search" && <label>{text("Successo minimo (%)", "Minimum success (%)")}<input type="number" min="0" max="100" step="1" value={minSuccess} onChange={(e) => setMinSuccess(e.target.value)} disabled={running} required /></label>}
-        <label>{text("Rendimento medio minimo (%)", "Minimum average return (%)")}<input type="number" step="any" value={minAverage} onChange={(e) => setMinAverage(e.target.value)} placeholder={text("Nessuna soglia", "No threshold")} disabled={running} /></label>
+        <label>{text("Rendimento medio minimo nella scelta (%)", "Minimum average return in selection (%)")}<input type="number" step="any" value={minAverage} onChange={(e) => setMinAverage(e.target.value)} placeholder={text("Nessuna soglia", "No threshold")} disabled={running} /></label>
         <label>{text("Selezione fino all'anno", "Selection through year")}<input type="number" min="1970" max={Number(futureDate(0).slice(0, 4)) - 1} step="1" value={splitYear} onChange={(e) => setSplitYear(e.target.value)} disabled={running} required /></label>
         <div className="actions"><button type="submit" className="button primary" disabled={running || exporting}>{text("Avvia analisi", "Start analysis")}</button>{running && <button type="button" className="button" onClick={() => abortRef.current?.abort()}>{text("Interrompi", "Cancel")}</button>}</div>
       </form>
+      <p className="hint">{text("La soglia di rendimento medio riguarda ogni orizzonte sufficiente della scelta, non il confronto o il controllo successivo. Non è una soglia di vantaggio sui periodi ordinari.", "The average return threshold applies to every sufficient selection horizon, not to the subsequent comparison or check. It is not a threshold for advantage over ordinary periods.")}</p>
+      <p className="hint">{text("SGLN è stato sostituito nel catalogo da SGLN.L (Londra, GBp): su Yahoo il simbolo SGLN identifica un'altra società. Watchlist e registrazioni salvate non vengono modificate.", "SGLN was replaced in the catalog by SGLN.L (London, GBp): Yahoo ticker SGLN identifies a different company. Saved watchlists and registrations are unchanged.")}</p>
       <p className="hint">{text("Scelta fino all'anno indicato; confronto nei 5 anni successivi e controllo esplorativo nei 5 anni ancora successivi. Le finestre sono attribuite all'anno di uscita. Il controllo già osservato non è indipendente. Prezzi rettificati, senza costi o tasse; non è una previsione.", "Selection through the chosen year; comparison in the next 5 years and exploratory check in the following 5 years. Windows are assigned to their exit year. A previously observed check is not independent. Adjusted prices exclude costs and taxes; this is not a forecast.")}</p>
       <details className="seasonMethod"><summary>{text("Metodologia e limiti", "Methodology and limitations")}</summary>
       <p className="hint">{text("Ricerca: intervallo massimo 93 giorni, durate da 5 a 60 giorni a passi di 5. Tutte le candidate che superano i filtri iniziali sono valutate; finestre sovrapposte o consecutive formano una zona rappresentata dalla migliore. Periodo esatto: usa entrambe le date selezionate.", "Search: up to 93 days, with durations of 5–60 days in 5-day steps. All candidates passing initial filters are evaluated; overlapping or consecutive windows form a zone represented by its best window. Exact period uses both selected dates.")}</p>
@@ -391,13 +449,25 @@ export default function FutureSeasonalityPage() {
       {scope === "catalog" && <p className="hint">{text("Il catalogo completo richiede molte richieste Yahoo e può impiegare tempo o incontrare limiti. Interrompi arresta l'invio di nuove richieste; quelle già avviate possono continuare sul server.", "Scanning the full catalog sends many Yahoo requests and may take time or hit rate limits. Cancel stops new requests; those already started may continue on the server.")}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {retryNotice && <p role="status">{retryNotice}</p>}
-      <RegisteredSelections registrations={registrations} error={registrationError} lang={lang} />
+      <RegisteredSelections registrations={registrations} error={registrationError} lang={lang} onSaveOutcome={saveRegistrationOutcome} />
       {running && <LoadingIndicator>{text("Analisi stagionale in corso", "Seasonality analysis in progress")}</LoadingIndicator>}
-      {progress && <p role="status">{text("Elaborati", "Processed")} {progress.done}/{progress.total} · {text("errori", "errors")}: {failures.length}{progress.mode === "search" ? ` · ${text("storico/filtri insufficienti", "insufficient history/filters")}: ${insufficient}` : ""}{progress.cancelled ? ` · ${text("interrotto", "cancelled")}` : ""}<br />{progress.mode === "search" ? text("Ricerca", "Search") : text("Periodo esatto", "Exact period")}: {progress.start} → {progress.end} · {text("selezione fino al", "selection through")} {progress.splitYear} · {text("regime", "regime")}: {progress.regime} · trend: {progress.trend} · {text("copertura", "coverage")}: {progress.coverage}%{progress.mode === "search" ? ` · ${text("successo minimo", "minimum win rate")}: ${progress.minSuccess}%` : ""}{progress.minAverage !== "" ? ` · ${text("rendimento medio minimo", "minimum average return")}: ${progress.minAverage}%` : ""}</p>}
+      {progress && <p role="status">{text("Elaborati", "Processed")} {progress.done}/{progress.total} · {text("errori", "errors")}: {failures.length}{progress.mode === "search" ? ` · ${text("storico/filtri insufficienti", "insufficient history/filters")}: ${insufficient}` : ""}{progress.cancelled ? ` · ${text("interrotto", "cancelled")}` : ""}<br />{progress.mode === "search" ? text("Ricerca", "Search") : text("Periodo esatto", "Exact period")}: {progress.start} → {progress.end} · {text("selezione fino al", "selection through")} {progress.splitYear} · {text("regime", "regime")}: {progress.regime} · trend: {progress.trend} · {text("copertura", "coverage")}: {progress.coverage}%{progress.mode === "search" ? ` · ${text("successo minimo", "minimum win rate")}: ${progress.minSuccess}%` : ""}{progress.minAverage !== "" ? ` · ${text("rendimento medio minimo nella scelta", "minimum average return in selection")}: ${progress.minAverage}%` : ""}</p>}
+      {funnel && <section className="seasonOverview"><h2>{text("Imbuto degli strumenti", "Instrument funnel")}</h2>
+        <p className="hint">{text("Ogni strumento conta una volta, allo stadio più avanzato raggiunto da una sua finestra. Confronto include successo, mediana e vantaggio; BIL e SHV sono riferimenti separati. I risultati parziali o interrotti non sono definitivi.", "Each instrument is counted once, at the furthest stage reached by any window. Comparison includes win rate, median and advantage; BIL and SHV are separate references. Partial or cancelled results are not final.")}</p>
+        <div className="seasonFunnel">{[
+          [text("Da elaborare", "Pending"), funnel.pending], [text("Errori", "Errors"), funnel.error], [text("Dati non validi", "Invalid data"), funnel.invalid],
+          [text("Liquidità", "Cash references"), funnel.reference], [text("Storico insufficiente", "Insufficient history"), funnel.history],
+          [text("Successo iniziale", "Initial success"), funnel.success], [text("Rendimento iniziale", "Initial return"), funnel.average],
+          [text("Confronto o vantaggio", "Comparison or advantage"), funnel.comparison], [text("Stabilità", "Stability"), funnel.stability],
+          [text("Ammessi", "Admitted"), funnel.admitted],
+        ].map(([label, count]) => <span key={label}><strong>{count}</strong> {label}</span>)}</div>
+      </section>}
       {progress && <div className="actions"><button type="button" className="button" onClick={exportExcel} disabled={running || exporting}>{exporting ? text("Preparazione Excel…", "Preparing Excel…") : text("Esporta Excel", "Export Excel")}</button></div>}
-      {progress && <p className="hint">{text("Excel include tutte le zone rappresentative caricate, anche fuori pagina, e la qualità dei dati. Le altre candidate non sono esportate. Un'analisi interrotta è parziale.", "Excel includes all loaded representative zones, including those outside the current page, and data quality. Other candidates are not exported. A cancelled analysis is partial.")}</p>}
+      {progress && <p className="hint">{text("Excel include tutte le zone rappresentative caricate, anche fuori pagina, la qualità dei dati e le sole verifiche di sensibilità completate. Le altre candidate non sono esportate. Un'analisi interrotta è parziale.", "Excel includes all loaded representative zones, including those outside the current page, data quality and completed sensitivity checks only. Other candidates are not exported. A cancelled analysis is partial.")}</p>}
       {exportError && <p className="error" role="alert">{exportError}</p>}
       {failures.length > 0 && <details><summary>{text("Mostra errori dei ticker", "Show ticker errors")} ({failures.length})</summary><p className="hint">{text("Un errore Yahoo non prova che il ticker non esista. Gli errori temporanei sono da ritentare.", "A Yahoo error does not prove a ticker does not exist. Retry temporary failures.")}</p><button type="button" className="button small" onClick={prepareRetry} disabled={running || exporting}>{text("Prepara nuovo tentativo", "Prepare retry")}</button><ul>{failures.map((item) => <li key={item.ticker}>{item.ticker} · {item.kind === "temporary" ? text("temporaneo: ritentare", "temporary: retry") : text("causa non verificata", "unverified cause")}: {item.message}</li>)}</ul></details>}
+      {invalidReports.length > 0 && <details><summary className="error">{text("Serie escluse: dati non validi", "Excluded series: invalid data")} ({invalidReports.length})</summary><p className="hint">{text("Soglie euristiche, non prova di errore: possibili eventi reali o illiquidità.", "Heuristic thresholds, not proof of error: real events or illiquidity are possible.")}</p><ul>{invalidReports.map((report) => <li key={report.ticker}><strong>{report.ticker}</strong>: {report.quality.issues.map((issue) => researchQualityIssue(issue, lang)).join("; ")}</li>)}</ul></details>}
+      {uncheckedReports.length > 0 && <details><summary>{text("Controllo qualità insufficiente", "Insufficient quality check")} ({uncheckedReports.length})</summary><p className="hint">{text("Meno di 252 chiusure rettificate: la serie non è stata dichiarata valida.", "Fewer than 252 adjusted closes: the series has not been declared valid.")}</p><ul>{uncheckedReports.map((report) => <li key={report.ticker}>{report.ticker} · {report.quality.samples} {text("quotazioni", "quotes")}</li>)}</ul></details>}
       {warnings.length > 0 && <details><summary className="error">{text("Benchmark SPY non disponibile", "SPY benchmark unavailable")} ({warnings.length})</summary><ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></details>}
       {priceWarnings.length > 0 && <details><summary className="error">{text("Quotazioni senza chiusura rettificata escluse", "Quotes without adjusted close excluded")} ({priceWarnings.length})</summary><ul>{priceWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></details>}
       {metadataWarnings.length > 0 && <details><summary className="error">{text("Metadati o cambio non disponibili", "Metadata or exchange rate unavailable")} ({metadataWarnings.length})</summary><ul>{metadataWarnings.map((report) => <li key={report.ticker}>{report.ticker}: {[report.metadataError, report.fx?.error].filter(Boolean).join("; ")}</li>)}</ul></details>}
@@ -406,12 +476,13 @@ export default function FutureSeasonalityPage() {
       {referenceRows.length > 0 && <section className="seasonOverview"><h2>{text("Liquidità · fuori classifica", "Cash equivalents · outside ranking")}</h2><p className="hint">{text("SHV e BIL sono riferimenti su titoli di Stato a breve, non segnali stagionali; prezzo e distribuzioni possono distorcere il confronto. Mostrato il periodo completo, senza le soglie di ricerca.", "SHV and BIL are short-term Treasury references, not seasonal signals; prices and distributions can distort comparisons. The full period is shown without search thresholds.")}</p>{referenceRows.map((item) => <p key={item.ticker}><strong>{item.ticker}</strong> · {item.startDate} → {item.endDate} · {text("media 10 anni", "10-year average")}: {pct(item.periods[10].average)} · N {item.periods[10].samples} {item.periods[10].sufficient ? "" : text("(storico insufficiente)", "(insufficient history)")}</p>)}</section>}
       <div className="seasonResultsHead"><h2>{text("Zone in classifica", "Ranked zones")} ({sortedRows.length})</h2></div>
       <p className="hint">{text("Ordine per vantaggio nel confronto, poi perdita peggiore. I gruppi tematici sono ordinati secondo la loro migliore zona e non dimostrano correlazione.", "Sorted by comparison advantage, then worst return. Theme groups are ordered by their best zone and do not establish correlation.")}</p>
+      {progress?.mode === "search" && sortedRows.length > 0 && <p className="hint">{text("Sensibilità dell'intervallo: sei ricerche traslate; automatica fino a 20 zone ammesse, altrimenti su richiesta. Non modifica la classifica.", "Range sensitivity: six shifted searches; automatic for up to 20 admitted zones, otherwise on request. It does not change ranking.")}</p>}
       {!running && progress && !progress.cancelled && !sortedRows.length && <p>{text("Nessuna zona supera tutte le soglie. Controlla anche le zone escluse e gli errori.", "No zone meets all thresholds. Check excluded zones and errors too.")}</p>}
       {groups.length > 0 && <ResearchPagination lang={lang} unit={text("Gruppi per pagina", "Groups per page")} page={page} pageSize={pageSize} pageCount={pageCount} total={groups.length} shown={pageRows.length} onPage={setPage} onSize={(size) => { setPageSize(size); setPage(1); }} />}
       <div className={pageSize === 0 && pageRows.length > 0 ? "seasonResearchScroll" : undefined} tabIndex={pageSize === 0 && pageRows.length > 0 ? 0 : undefined} role={pageSize === 0 && pageRows.length > 0 ? "region" : undefined} aria-label={pageSize === 0 && pageRows.length > 0 ? text("Tutti i risultati dettagliati", "All detailed results") : undefined}>
         {pageRows.map((group) => group.theme && group.items.length > 1
-          ? <details className="seasonOverview" key={group.theme}><summary><strong>{group.theme === "health" ? text("Salute, biotech e farmaceutici", "Health, biotech and pharmaceuticals") : text("Oro fisico", "Physical gold")}</strong> · {group.items.length} {text("zone", "zones")} · {text("migliore", "best")}: {group.items[0].ticker} ({group.items[0].admission.advantage.toFixed(1)} pp)</summary><p className="hint">{text("Raggruppamento tematico indicativo: statistiche individuali, non un portafoglio aggregato.", "Indicative theme group: individual statistics, not an aggregated portfolio.")}</p>{group.items.map((item) => <ResearchResult key={`${item.ticker}-${item.zoneStart}`} item={item} lang={lang} onHistory={() => openTicker(item.ticker)} onRegister={() => registerSelection(item)} />)}</details>
-          : <ResearchResult key={`${group.items[0].ticker}-${group.items[0].zoneStart}`} item={group.items[0]} lang={lang} onHistory={() => openTicker(group.items[0].ticker)} onRegister={() => registerSelection(group.items[0])} />)}
+          ? <details className="seasonOverview seasonThemeGroup" key={group.theme}><summary><strong>{group.theme === "health" ? text("Salute, biotech e farmaceutici", "Health, biotech and pharmaceuticals") : text("Oro fisico", "Physical gold")}</strong> · {group.items.length} {text("zone", "zones")} · {group.items.map((item) => item.ticker).join(", ")} · {text("migliore", "best")}: {group.items[0].ticker} ({group.items[0].admission.advantage.toFixed(1)} pp)</summary><p className="hint">{text("Raggruppamento tematico indicativo: statistiche individuali, non un portafoglio aggregato.", "Indicative theme group: individual statistics, not an aggregated portfolio.")}</p>{group.items.map((item) => <ResearchResult key={`${item.ticker}-${item.zoneStart}`} item={item} lang={lang} onHistory={() => openTicker(item.ticker)} onRegister={() => registerSelection(item)} sensitivityState={sensitivityStates[item.ticker]} onSensitivity={() => runSensitivity(item.ticker, item.snapshotId)} />)}</details>
+          : <ResearchResult key={`${group.items[0].ticker}-${group.items[0].zoneStart}`} item={group.items[0]} lang={lang} onHistory={() => openTicker(group.items[0].ticker)} onRegister={() => registerSelection(group.items[0])} sensitivityState={sensitivityStates[group.items[0].ticker]} onSensitivity={() => runSensitivity(group.items[0].ticker, group.items[0].snapshotId)} />)}
       </div>
       {pageCount > 1 && <ResearchPagination lang={lang} unit={text("Gruppi per pagina", "Groups per page")} page={page} pageSize={pageSize} pageCount={pageCount} total={groups.length} shown={pageRows.length} onPage={setPage} onSize={(size) => { setPageSize(size); setPage(1); }} />}
       {rejectedRows.length > 0 && <details className="seasonOverview"><summary>{text("Zone escluse dalla classifica", "Zones excluded from ranking")} ({rejectedRows.length})</summary>{rejectedRows.map((item) => {
@@ -439,10 +510,23 @@ function futureDate(offset) {
   return date.toISOString().slice(0, 10);
 }
 
-function RegisteredSelections({ registrations, error, lang }) {
+function validRegistrationOutcome(outcome) {
+  return outcome && parseCalendarDate(outcome.entryDate) != null && parseCalendarDate(outcome.exitDate) != null &&
+    outcome.exitDate > outcome.entryDate && parseCalendarDate(outcome.asOf) != null &&
+    outcome.exitDate < outcome.asOf && Number.isFinite(outcome.returnPct) &&
+    Number.isInteger(outcome.missingAdjusted) && outcome.missingAdjusted >= 0 &&
+    typeof outcome.checkedAt === "string" && Number.isFinite(Date.parse(outcome.checkedAt));
+}
+
+function RegisteredSelections({ registrations, error, lang, onSaveOutcome }) {
   const [results, setResults] = useState({});
   const [downloadError, setDownloadError] = useState("");
+  const [checkingAll, setCheckingAll] = useState(false);
   const text = (italian, english) => lang === "it" ? italian : english;
+  const wins = registrations.filter((item) => item.outcome && item.outcome.returnPct > 0).length;
+  const losses = registrations.filter((item) => item.outcome && item.outcome.returnPct <= 0).length;
+  const due = registrations.filter((item) => !item.outcome && item.endDate < futureDate(0)).length;
+  const pending = registrations.length - wins - losses - due;
 
   function download() {
     try {
@@ -468,22 +552,37 @@ function RegisteredSelections({ registrations, error, lang }) {
       const response = await fetch(`/api/seasonality-registration?${params}`, { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-      setResults((current) => ({ ...current, [index]: { data } }));
+      onSaveOutcome(item, index, data);
+      setResults((current) => ({ ...current, [index]: {} }));
     } catch (e) {
       setResults((current) => ({ ...current, [index]: { error: e.message || String(e) } }));
     }
   }
 
+  async function verifyDue() {
+    setCheckingAll(true);
+    try {
+      for (let index = 0; index < registrations.length; index += 1) {
+        const item = registrations[index];
+        if (!item.outcome && item.endDate < futureDate(0)) await verify(item, index);
+      }
+    } finally {
+      setCheckingAll(false);
+    }
+  }
+
   return <details className="dataStatus">
     <summary>{text("Finestre registrate", "Registered windows")} ({registrations.length})</summary>
-    <p className="hint">{text("Salvataggio solo in questo browser, modificabile o eliminabile: non prova la data né garantisce un test cieco. Esporta la selezione prima dell'ingresso e conserva una copia esterna. Il risultato futuro usa chiusure rettificate, senza costi o tasse.", "Stored only in this browser and editable or removable: it does not prove the date or guarantee a blind test. Export the selection before entry and keep an external copy. Future results use adjusted closes, excluding costs and taxes.")}</p>
+    <p className="hint">{text("Salvataggio solo in questo browser, modificabile o eliminabile: non prova la data né garantisce un test cieco. Esporta la selezione prima dell'ingresso e conserva una copia esterna. Gli esiti sono verificati su richiesta, con chiusure rettificate, senza costi o tasse. Ogni registrazione conta separatamente, anche se duplicata; zero è un insuccesso.", "Stored only in this browser and editable or removable: it does not prove the date or guarantee a blind test. Export the selection before entry and keep an external copy. Outcomes are checked on request using adjusted closes, excluding costs and taxes. Every registration counts separately, including duplicates; zero is a failure.")}</p>
     {(error || downloadError) && <p className="error" role="alert">{error || downloadError}</p>}
+    {registrations.length > 0 && <p>{text("Riuscite", "Wins")}: {wins} · {text("Fallite o nulle", "Losses or flat")}: {losses} · {text("Scadute da verificare", "Completed, unchecked")}: {due} · {text("In corso o future", "Current or future")}: {pending}</p>}
     {registrations.length > 0 && <button type="button" className="button small" onClick={download}>{text("Esporta registrazioni JSON", "Export registrations JSON")}</button>}
+    {due > 0 && <button type="button" className="button small" disabled={checkingAll} onClick={verifyDue}>{checkingAll ? text("Verifica…", "Checking…") : text("Verifica tutte le scadute", "Check all completed")}</button>}
     <ul>{registrations.map((item, index) => {
       const result = results[index];
       return <li key={`${item.ticker}-${item.registeredAt}-${index}`}><strong>{item.ticker}</strong> · {item.startDate} → {item.endDate} · {text("registrato", "registered")} {item.registeredAt}
-        {" "}<button type="button" className="button small" disabled={item.endDate >= futureDate(0) || result?.loading} onClick={() => verify(item, index)}>{result?.loading ? text("Verifica…", "Checking…") : text("Verifica risultato", "Check result")}</button>
-        {result?.data && <span> · {result.data.entryDate} → {result.data.exitDate}: <strong>{pct(result.data.returnPct)}</strong> · {text("quotazioni escluse", "excluded quotes")}: {result.data.missingAdjusted}</span>}
+        {" "}<button type="button" className="button small" disabled={item.endDate >= futureDate(0) || result?.loading || checkingAll} onClick={() => verify(item, index)}>{result?.loading ? text("Verifica…", "Checking…") : text("Verifica risultato", "Check result")}</button>
+        {item.outcome && <span> · {item.outcome.entryDate} → {item.outcome.exitDate}: <strong>{pct(item.outcome.returnPct)}</strong> · {text("verificato", "checked")} {item.outcome.checkedAt} · {text("quotazioni escluse", "excluded quotes")}: {item.outcome.missingAdjusted}</span>}
         {result?.error && <span className="error" role="alert"> · {result.error}</span>}
       </li>;
     })}</ul>
@@ -493,21 +592,90 @@ function RegisteredSelections({ registrations, error, lang }) {
 function ResearchOverview({ item, lang, splitYear, mode }) {
   const text = (italian, english) => lang === "it" ? italian : english;
   const comparison = item.comparison;
+  const finalCheck = item.finalCheck;
+  const finalAvailable = finalCheck.complete && finalCheck.available;
   const weakFinal = item.finalCheck.complete && item.finalCheck.available && (item.finalCheck.successRate < 60 || item.finalCheck.median <= 0);
   return <section className="seasonOverview">
     <h2>{mode === "exact" ? text("Riepilogo del periodo", "Period summary") : text("Prima zona in classifica", "Top ranked zone")} · {item.ticker}</h2>
     <p className="seasonOverviewDates">{item.zoneStart} → {item.zoneEnd}</p>
     <p className="hint">{text("Finestra rappresentativa", "Representative window")}: {item.startDate} → {item.endDate}. {text("Date indicative, non sedute garantite; scelta fino al", "Indicative dates, not guaranteed sessions; selection through")} {splitYear}.</p>
     <div className="seasonOverviewGrid">
-      <div><strong>{comparison.successRate.toFixed(1)}%</strong><span>{text("successo confronto", "comparison wins")} · N {comparison.samples}</span></div>
+      <div><strong>{comparison.successRate.toFixed(1)}%</strong><span>{text("successo confronto", "comparison wins")} {comparison.firstYear}–{comparison.lastYear} · N {comparison.samples}</span></div>
+      <div><strong>{finalAvailable ? `${finalCheck.successRate.toFixed(1)}%` : "–"}</strong><span>{text("successo controllo esplorativo", "exploratory check wins")} {finalCheck.firstYear}–{finalCheck.lastYear} · N {finalCheck.samples}{finalAvailable ? "" : ` · ${text("incompleto o insufficiente", "incomplete or insufficient")}`}</span></div>
       <div><strong>{pct(comparison.median)}</strong><span>{text("mediana confronto", "comparison median")}</span></div>
       <div><strong>{pct(comparison.worst)}</strong><span>{text("peggiore confronto", "worst comparison")}</span></div>
+      <div><strong>{pct(item.allHistory.worst)}</strong><span>{text("peggiore nello storico disponibile filtrato", "worst in filtered available history")} · N {item.allHistory.samples}</span></div>
       <div><strong>+{item.admission.advantage.toFixed(1)} pp</strong><span>{text("vantaggio sulla normalità", "advantage over ordinary periods")}</span></div>
       <div><strong>{item.stability.stable}/{item.stability.valid}</strong><span>{text("varianti stabili", "stable variants")}</span></div>
     </div>
-    <p><strong className="seasonRating yellow">● {weakFinal ? text("Indicatori misti: controllo esplorativo debole", "Mixed indicators: weak exploratory check") : text("Soglie superate, campione ridotto", "Thresholds met, small sample")}</strong> · {text("Non è una probabilità né un test contro il caso.", "Not a probability or a test against chance.")}</p>
-    <p className={weakFinal ? "error" : "hint"}>{text("Controllo esplorativo", "Exploratory check")} {item.finalCheck.firstYear}–{item.finalCheck.lastYear}: {item.finalCheck.complete && item.finalCheck.available ? `${item.finalCheck.successRate.toFixed(1)}% · ${text("mediana", "median")} ${pct(item.finalCheck.median)} · N ${item.finalCheck.samples}` : `${text("incompleto o insufficiente", "incomplete or insufficient")} · N ${item.finalCheck.samples}`}. {text("Non usato nella classifica; non indipendente se già osservato.", "Not used in ranking; not independent if already observed.")}</p>
+    <p><strong className="seasonRating yellow">● {researchAssessment(item, lang)}</strong> · {text("Non è una probabilità né un test contro il caso.", "Not a probability or a test against chance.")}</p>
+    <p className={weakFinal ? "error" : "hint"}>{text("Controllo esplorativo", "Exploratory check")}: {finalAvailable ? `${text("mediana", "median")} ${pct(finalCheck.median)}` : text("incompleto o insufficiente", "incomplete or insufficient")}. {text("Non usato nella classifica; non indipendente se già osservato.", "Not used in ranking; not independent if already observed.")} {text("Il peggiore storico usa la finestra rappresentativa e i filtri regime e trend; non è una perdita massima garantita.", "The historical worst uses the representative window and regime and trend filters; it is not a guaranteed maximum loss.")}</p>
+    <LatestResearchOutcome item={item} lang={lang} />
+    <ResearchYearStrip item={item} lang={lang} />
   </section>;
+}
+
+function LatestResearchOutcome({ item, lang }) {
+  const observation = item.latestOutcome;
+  if (!observation) return null;
+  return <p className="hint"><strong>{lang === "it" ? "Ultimo esito fuori dai tre periodi" : "Latest outcome outside the three periods"}:</strong> {observation.exitDate.slice(0, 4)} · {observation.entryDate} → {observation.exitDate} · {pct(observation.returnPct)}. {lang === "it" ? "Incluso anche nello storico completo; non è una verifica indipendente." : "Also included in full history; not an independent test."}</p>;
+}
+
+function ResearchRangeSensitivity({ item, lang, state, onSensitivity }) {
+  if (!item.snapshotId) return null;
+  const text = (italian, english) => lang === "it" ? italian : english;
+  const sensitivity = item.sensitivity;
+  const pp = (value) => value == null ? "–" : `${value >= 0 ? "+" : ""}${value.toFixed(1)} pp`;
+  return <details>
+    <summary>{text("Sensibilità dell'intervallo di ricerca", "Search range sensitivity")}{sensitivity ? ` · ${text("ammessa in", "admitted in")} ${sensitivity.admitted}/6 · ${text("vantaggio", "advantage")} ${pp(sensitivity.minAdvantage)} → ${pp(sensitivity.maxAdvantage)}` : ""}</summary>
+    <p className="hint">{text("Dal e Al traslati insieme di 1–3 giorni; ricerca ripetuta con gli stessi criteri e prezzi. Una zona corrisponde se si sovrappone alla zona originaria. Il minimo e massimo includono anche le varianti non ammesse con vantaggio disponibile. Non modifica la classifica.", "Both search bounds shifted together by 1–3 days; search repeated with the same criteria and prices. A zone matches if it overlaps the original zone. The range includes rejected variants with available advantage. It does not change ranking.")}</p>
+    {!sensitivity && <button type="button" className="button small" onClick={onSensitivity} disabled={state?.loading}>{state?.loading ? text("Calcolo…", "Calculating…") : text("Calcola sensibilità", "Calculate sensitivity")}</button>}
+    {state?.error && <p className="error" role="alert">{state.error}</p>}
+    {sensitivity && <div className="tableWrap"><table className="miniTable"><thead><tr><th>{text("Spostamento", "Shift")}</th><th>{text("Intervallo", "Range")}</th><th>{text("Esito e motivo", "Outcome and reason")}</th><th>{text("Finestra rappresentativa", "Representative window")}</th><th>{text("Vantaggio", "Advantage")}</th><th>{text("Successo confronto", "Comparison wins")}</th></tr></thead><tbody>
+      {sensitivity.variants.map((variant) => <tr key={variant.shift}><td>{variant.shift > 0 ? "+" : ""}{variant.shift} {text("gg", "days")}</td><td>{variant.from} → {variant.to}</td><td>{variant.admitted ? text("Ammessa", "Admitted") : variant.reasons.map((reason) => researchAdmissionReason(reason, lang)).join("; ")}</td><td>{variant.startDate ? `${variant.startDate} → ${variant.endDate}` : "–"}</td><td>{pp(variant.advantage)}</td><td>{variant.successRate == null ? "–" : `${variant.successRate.toFixed(1)}% · N ${variant.samples}`}</td></tr>)}
+    </tbody></table></div>}
+  </details>;
+}
+
+function ResearchYearStrip({ item, lang }) {
+  const text = (italian, english) => lang === "it" ? italian : english;
+  const statusLabels = {
+    missing: text("quotazioni mancanti", "missing quotes"),
+    omitted: text("osservazione omessa dal campione", "observation omitted from sample"),
+    duplicate: text("osservazioni duplicate", "duplicate observations"),
+    misassigned: text("anno attribuito al periodo errato", "year assigned to wrong period"),
+    filtered: text("escluso dai filtri regime o trend", "excluded by regime or trend filter"),
+    filter_unknown: text("regime o trend non disponibile", "regime or trend unavailable"),
+    before_inception: text("finestra precedente al lancio del fondo", "window before fund inception"),
+    outside_history: text("fuori dallo storico acquisito", "outside fetched history"),
+    calendar: text("data non valida in questo anno", "invalid date in this year"),
+    future: text("anno non completato", "year not completed"),
+  };
+  const benchmark = item.benchmarkComparison;
+  const paired = new Map(benchmark.observations.map((observation) => [`${observation.entryDate}:${observation.exitDate}`, observation]));
+  const years = item.yearAudit.years.filter((year) => year.year <= item.yearAudit.lastCompleted).slice(-20);
+  const unavailable = years.filter((year) => year.status !== "available");
+  return <div className="seasonYears">
+    <h3>{text("Rendimenti per anno di uscita", "Returns by exit year")}</h3>
+    <p className="hint">{text("Ultimi 20 anni completati: grigio significa dati non disponibili o esclusi dai filtri; lo zero non è un successo.", "Last 20 completed years: gray means unavailable data or excluded by filters; zero is not a win.")}</p>
+    {item.yearAudit.warnings.length > 0 && <p className="error" role="alert">{text("Controllo anni", "Year audit")}: {item.yearAudit.warnings.map((year) => `${year.year} (${statusLabels[year.status]})`).join("; ")}.</p>}
+    <div className="seasonYearGrid">{years.map((year) => {
+      const observation = year.observation;
+      const pair = observation ? paired.get(`${observation.entryDate}:${observation.exitDate}`) : null;
+      const spy = pair?.benchmarkReturn == null ? text("SPY non disponibile sulle stesse sedute", "SPY unavailable on matching sessions") : `SPY ${pct(pair.benchmarkReturn)} · ${text("differenza", "difference")} ${pair.excessReturn >= 0 ? "+" : ""}${pair.excessReturn.toFixed(2)} pp`;
+      const details = observation && year.status === "available" ? `${year.year}: ${pct(observation.returnPct)} · ${observation.entryDate} → ${observation.exitDate} · ${spy}` : `${year.year}: ${statusLabels[year.status]}`;
+      return <div key={year.year} className={`seasonYearCell ${observation && year.status === "available" ? cls(observation.returnPct) : "muted"}`} role="img" title={details} aria-label={details}>
+        <strong>{year.year}</strong><span>{observation && year.status === "available" ? pct(observation.returnPct) : "–"}</span>
+      </div>;
+    })}</div>
+    {unavailable.length > 0 && <p className="hint">{text("Anni grigi", "Gray years")}: {[...new Set(unavailable.map((year) => year.status))].map((status) => `${unavailable.filter((year) => year.status === status).map((year) => year.year).join(", ")}: ${statusLabels[status]}`).join("; ")}.</p>}
+    <p className="hint">{text("SPY sulle stesse sedute, storico filtrato", "SPY on matching sessions, filtered history")}: {benchmark.samples}/{benchmark.total} {text("coppie", "pairs")} · {text("media ETF", "ETF average")} {pct(benchmark.etfAverage)} · {text("media SPY", "SPY average")} {pct(benchmark.benchmarkAverage)} · {text("differenza media", "average difference")} {benchmark.excessAverage == null ? "–" : `${benchmark.excessAverage >= 0 ? "+" : ""}${benchmark.excessAverage.toFixed(2)} pp`} · {text("ETF superiore", "ETF outperformed")} {benchmark.outperformRate == null ? "–" : `${benchmark.outperformRate.toFixed(1)}%`}. {text("Nessuna conversione valutaria, costi o tasse.", "No currency conversion, costs or taxes.")}</p>
+    <details><summary>{text("Confronto annuale con SPY", "Annual comparison with SPY")}</summary><div className="tableWrap"><table className="miniTable"><thead><tr><th>{text("Anno uscita", "Exit year")}</th><th>{text("Sedute ETF e SPY", "ETF and SPY sessions")}</th><th>ETF</th><th>SPY</th><th>{text("Differenza", "Difference")}</th></tr></thead><tbody>{years.filter((year) => year.status === "available").map((year) => {
+      const observation = year.observation;
+      const pair = paired.get(`${observation.entryDate}:${observation.exitDate}`);
+      return <tr key={year.year}><td>{year.year}</td><td>{observation.entryDate} → {observation.exitDate}</td><td>{pct(observation.returnPct)}</td><td>{pct(pair?.benchmarkReturn)}</td><td>{pair?.excessReturn == null ? "–" : `${pair.excessReturn >= 0 ? "+" : ""}${pair.excessReturn.toFixed(2)} pp`}</td></tr>;
+    })}</tbody></table></div></details>
+  </div>;
 }
 
 function ResearchPagination({ lang, unit, page, pageSize, pageCount, total, shown, onPage, onSize }) {
@@ -565,7 +733,7 @@ function ResearchTimeline({ rows, start, end, lang }) {
   </section>;
 }
 
-function ResearchResult({ item, lang, onHistory, onRegister }) {
+function ResearchResult({ item, lang, onHistory, onRegister, sensitivityState, onSensitivity }) {
   const text = (italian, english) => lang === "it" ? italian : english;
   const rate = (value) => value == null ? "–" : `${value.toFixed(1)}%`;
   const categories = researchCategories(item.ticker);
@@ -580,11 +748,14 @@ function ResearchResult({ item, lang, onHistory, onRegister }) {
     <article className="seasonResult">
       <div className="seasonResultTop"><div><strong>{item.ticker}</strong>{item.name && item.name !== item.ticker ? ` — ${item.name}` : ""} · {text("zona", "zone")} {item.zoneStart} → {item.zoneEnd}</div><strong>+{item.admission.advantage.toFixed(1)} pp</strong></div>
       <p className="hint">{text("Finestra rappresentativa", "Representative window")}: {item.startDate} → {item.endDate} · {item.durationDays} {text("giorni", "days")} · {item.zoneWindows} {text("candidate nella zona", "candidates in zone")}, {item.zoneAdmitted} {text("ammesse", "admitted")}. {text("La zona unisce le candidate: le statistiche valgono solo per la finestra rappresentativa.", "The zone merges candidates: statistics apply only to the representative window.")}</p>
-      <p><strong className="seasonRating yellow">● {weakFinal ? text("Indicatori misti: controllo esplorativo debole", "Mixed indicators: weak exploratory check") : text("Soglie superate; campione ridotto", "Thresholds met; small sample")}</strong> · {text("stabilità", "stability")} {item.stability.stable}/{item.stability.valid} · {text("peggiore nel confronto", "worst comparison")} {pct(item.comparison.worst)}</p>
+      <p><strong className="seasonRating yellow">● {researchAssessment(item, lang)}</strong> · {text("stabilità", "stability")} {item.stability.stable}/{item.stability.valid} · {text("peggiore nel confronto", "worst comparison")} {pct(item.comparison.worst)}</p>
       <p className="hint">{text("Categorie indicative del catalogo", "Indicative catalog categories")}: {categories.length ? categories.map((category) => categoryLabel(category, lang)).join(" · ") : text("non disponibili", "unavailable")}</p>
       {notice && <p className="seasonResearchNotice">{notice.text} <a href={notice.source} target="_blank" rel="noreferrer">{text("Fonte", "Source")}</a></p>}
       <div className="seasonPeriodGrid">{summaries.map(([label, stats, period]) => <div key={label}><strong>{label}</strong><small>{period}</small><span>{rate(stats.successRate)} · N {stats.samples}</span><span>{text("Media", "Average")} {pct(stats.average)} · {text("mediana", "median")} {pct(stats.median)}</span><small>{text("Peggiore", "Worst")} {pct(stats.worst)}</small></div>)}</div>
       <p className={weakFinal ? "error" : "hint"}>{text("Controllo esplorativo", "Exploratory check")} {item.finalCheck.firstYear}–{item.finalCheck.lastYear}: {item.finalCheck.complete && item.finalCheck.available ? `${rate(item.finalCheck.successRate)} · ${text("mediana", "median")} ${pct(item.finalCheck.median)} · N ${item.finalCheck.samples}` : `${text("incompleto o insufficiente", "incomplete or insufficient")} · N ${item.finalCheck.samples}`}. {text("Non usato nella classifica; non indipendente se già osservato.", "Not used in ranking; not independent if already observed.")}</p>
+      <LatestResearchOutcome item={item} lang={lang} />
+      <ResearchRangeSensitivity item={item} lang={lang} state={sensitivityState} onSensitivity={onSensitivity} />
+      <ResearchYearStrip item={item} lang={lang} />
       <button type="button" className="button small" onClick={onRegister}>{text("Registra questa finestra", "Register this window")}</button>
       <details><summary>{text("Statistiche e risultati anno per anno", "Statistics and year-by-year results")}</summary>
         <p className="hint">{text("Storico disponibile", "Available history")}: {item.firstPriceDate} → {item.lastPriceDate} · {text("richiesto", "fetched")}: {new Date(item.fetchedAt).toLocaleString(lang)}</p>

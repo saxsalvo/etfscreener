@@ -1873,6 +1873,15 @@ select {
   background: var(--panel);
 }
 
+.seasonThemeGroup {
+  border-left: 4px solid var(--accent);
+  margin-bottom: 28px;
+}
+
+.seasonThemeGroup > summary {
+  cursor: pointer;
+}
+
 .seasonOverview h2 {
   margin: 0 0 10px;
   font-size: 1.15rem;
@@ -1907,6 +1916,41 @@ select {
 .seasonOverviewGrid span {
   color: var(--muted);
   font-size: 0.8rem;
+}
+
+.seasonFunnel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.seasonFunnel span {
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+
+.seasonYears h3 {
+  margin: 18px 0 6px;
+  font-size: 1rem;
+}
+
+.seasonYearGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(75px, 1fr));
+  gap: 5px;
+}
+
+.seasonYearCell {
+  display: grid;
+  gap: 3px;
+  padding: 7px 4px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: var(--panel-2);
+  text-align: center;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .seasonRating.green { color: var(--positive); }
