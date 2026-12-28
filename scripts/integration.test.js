@@ -21,6 +21,7 @@ test("price and registration APIs reject invalid input without calling providers
   for (const path of [
     "/api/history?ticker=NOT_A_TICKER",
     "/api/history?ticker=SPY&archiveId=invalid",
+    "/api/history?ticker=SPY&from=2025-02-30",
     "/api/seasonality-registration?ticker=SPY&start=2025-01-01&end=not-a-date",
     "/api/seasonality-research?ticker=NOT_A_TICKER&start=2025-01-01&end=2025-02-01",
   ]) {
@@ -49,6 +50,12 @@ test("history and registration use a persisted synthetic price snapshot", { skip
       events: { splits: [] },
     }),
   });
+  const recentSnapshot = await archivedChart("QQQ", new Date(`${year - 1}-01-01T00:00:00Z`), {
+    db,
+    download: async () => ({ meta: { currency: "USD" },
+      quotes: [{ date: start, close: 100, adjclose: 90 }, { date: end, close: 100, adjclose: 99 }],
+      events: { splits: [] } }),
+  });
   db.close();
   const historyResponse = await fetch(`${base}/api/history?ticker=SPY&archiveId=${snapshot.archive.id}`);
   assert.equal(historyResponse.status, 200);
@@ -63,6 +70,14 @@ test("history and registration use a persisted synthetic price snapshot", { skip
   const complete = await completeResponse.json();
   assert.equal(complete.prices.length, 3);
   assert.equal(complete.prices[0].adjustedPrice, null);
+  const recentResponse = await fetch(`${base}/api/history?ticker=SPY&archiveId=${snapshot.archive.id}&includeMissingAdjusted=1&from=${start}`);
+  assert.equal(recentResponse.status, 200);
+  assert.equal((await recentResponse.json()).prices.length, 2);
+  const shorterResponse = await fetch(`${base}/api/history?ticker=QQQ&archiveOnly=1&from=${start}`);
+  assert.equal(shorterResponse.status, 200);
+  assert.equal((await shorterResponse.json()).archive.id, recentSnapshot.archive.id);
+  const missingResponse = await fetch(`${base}/api/history?ticker=IWM&archiveOnly=1`);
+  assert.equal(missingResponse.status, 404);
   const response = await fetch(`${base}/api/seasonality-registration?ticker=SPY&start=${start}&end=${end}`);
   assert.equal(response.status, 200);
   const outcome = await response.json();

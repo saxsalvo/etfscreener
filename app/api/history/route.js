@@ -22,8 +22,8 @@ export async function GET(request) {
     return NextResponse.json({ error: "Ticker non presente nel catalogo" }, { status: 400 });
   }
   try {
-    const period1 = new Date();
-    period1.setUTCFullYear(period1.getUTCFullYear() - 20);
+    const period1 = from ? new Date(`${from}T00:00:00Z`) : new Date();
+    if (!from) period1.setUTCFullYear(period1.getUTCFullYear() - 20);
     let snapshot;
     if (requestedId != null) {
       snapshot = await findPriceSnapshot(ticker, period1, Number(requestedId));

@@ -2752,6 +2752,11 @@ select {
   max-width: 100%;
 }
 
+.researchRankingSearch {
+  max-width: 360px;
+  margin-top: 16px;
+}
+
 .researchRankingTable {
   margin-top: 16px;
 }
