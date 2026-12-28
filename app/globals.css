@@ -251,9 +251,41 @@ select {
 
 .marketRanking > div {
   display: grid;
-  grid-template-columns: 80px 1fr 85px;
+  grid-template-columns: minmax(150px, 250px) minmax(0, 1fr) 70px;
   gap: 10px;
   align-items: center;
+}
+
+.marketRankLabel small,
+.marketChartOptions small {
+  color: var(--muted);
+}
+
+.marketRankLabel small {
+  display: block;
+}
+
+.marketChartOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.marketChartOptions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.marketSeriesSwatch {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 10px;
+  border-radius: 50%;
 }
 
 .marketRankTrack {
@@ -2200,6 +2232,84 @@ select {
 .seasonOverview h2 {
   margin: 0 0 10px;
   font-size: 1.15rem;
+}
+
+.combinedMethod,
+.combinedExcluded {
+  margin: 14px 0;
+  line-height: 1.5;
+}
+
+.combinedMethod summary,
+.combinedExcluded summary {
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.combinedMethod p,
+.combinedExcluded li {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.combinedFilters {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0 8px;
+}
+
+.combinedFilters label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.combinedFilters input {
+  width: 150px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.combinedTableWrap {
+  margin-top: 12px;
+}
+
+.combinedTable {
+  min-width: 1150px;
+  font-size: 0.9rem;
+}
+
+.combinedTable td {
+  vertical-align: middle;
+}
+
+.combinedTable details {
+  min-width: 210px;
+}
+
+.combinedTable details summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.combinedTable details p {
+  min-width: 300px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.combinedScore {
+  color: var(--accent);
+  white-space: nowrap;
 }
 
 .seasonOverviewDates {

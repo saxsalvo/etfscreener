@@ -9,6 +9,7 @@ import { marketComparison } from "../lib/market-history.js";
 
 const STORAGE_KEY = "etf_dashboard_alerts";
 const DEFAULT_SETTINGS = { enabled: false, dailyMove: 5 };
+const SERIES_COLORS = ["#3478c8", "#a52b42", "#087355", "#73478c", "#e0882e", "#c65f9f", "#866c35", "#4b8da3"];
 const COPY = {
   it: {
     title: "Panoramica di mercato",
@@ -168,6 +169,11 @@ export default function MarketOverview({ rows, watchlist, loading, error, lang, 
   const missingMetrics = rows.filter((row) => row.ok && watchlist.includes(row.ticker) &&
     !Number.isFinite(row.dailyReturn)).length;
   const benchmark = overview.benchmark;
+  const assetLabel = (ticker) => {
+    const asset = MARKET_ASSETS.find((item) => item.ticker === ticker);
+    return asset ? t.assets[asset.key] : ticker;
+  };
+  const seriesColor = (ticker) => SERIES_COLORS[MARKET_ASSETS.findIndex((asset) => asset.ticker === ticker)];
 
   function saveSettings(event) {
     event.preventDefault();
@@ -221,7 +227,7 @@ export default function MarketOverview({ rows, watchlist, loading, error, lang, 
         {overview.ranked.map((asset) => {
           const value = asset.row[period];
           const scale = Math.max(...overview.ranked.map((item) => Math.abs(item.row[period])), 0.01);
-          return <div key={asset.ticker}><span>{asset.ticker}</span><div className="marketRankTrack"><span className={value >= 0 ? "marketRankPositive" : "marketRankNegative"} style={{ width: `${Math.abs(value) / scale * 100}%` }} /></div><strong>{percent(value)}</strong></div>;
+          return <div key={asset.ticker}><span className="marketRankLabel">{t.assets[asset.key]} <small>{asset.ticker}</small></span><div className="marketRankTrack"><span className={value >= 0 ? "marketRankPositive" : "marketRankNegative"} style={{ width: `${Math.abs(value) / scale * 100}%` }} /></div><strong>{percent(value)}</strong></div>;
         })}
       </div>}
       <div className="marketCards">
@@ -245,10 +251,16 @@ export default function MarketOverview({ rows, watchlist, loading, error, lang, 
       </div>
       {comparison?.data && <details className="marketDetails"><summary>{lang === "it" ? "Grafico a base 100" : "Base-100 chart"}</summary>
         <p>{lang === "it" ? "Seleziona gli ETF; ultimo anno su date comuni." : "Select ETFs; last year on common dates."}</p>
-        {comparison.data.rows.map((row) => <label key={row.ticker} style={{ marginRight: 12 }}><input type="checkbox" checked={selected.includes(row.ticker)} onChange={(event) => setSelected(event.target.checked ? [...selected, row.ticker] : selected.filter((item) => item !== row.ticker))} /> {row.ticker}</label>)}
+        <div className="marketChartOptions">
+          {comparison.data.rows.map((row) => <label key={row.ticker}>
+            <input type="checkbox" checked={selected.includes(row.ticker)} onChange={(event) => setSelected(event.target.checked ? [...selected, row.ticker] : selected.filter((item) => item !== row.ticker))} />
+            <span className="marketSeriesSwatch" style={{ backgroundColor: seriesColor(row.ticker) }} aria-hidden="true" />
+            <span>{assetLabel(row.ticker)} <small>({row.ticker})</small></span>
+          </label>)}
+        </div>
         {(() => { const series = comparison.data.rows.filter((row) => selected.includes(row.ticker) && row.series.length); const values = series.flatMap((row) => row.series.map((point) => point.value)); const low = Math.min(...values, 100); const high = Math.max(...values, 100);
-          return <><svg className="portfolioHistory" viewBox="0 0 600 180" role="img" aria-label={lang === "it" ? "Confronto normalizzato" : "Normalized comparison"}>{series.map((row) => { const color = ["#3478c8", "#a52b42", "#087355", "#73478c", "#e0882e", "#c65f9f", "#866c35", "#4b8da3"][MARKET_ASSETS.findIndex((asset) => asset.ticker === row.ticker)]; return <polyline key={row.ticker} fill="none" stroke={color} strokeWidth="2" points={row.series.map((point, index) => `${row.series.length === 1 ? 300 : index / (row.series.length - 1) * 590 + 5},${175 - (point.value - low) / (high - low || 1) * 170}`).join(" ")} />; })}</svg>
-            <p>{series.map((row) => <span key={row.ticker} style={{ marginRight: 12, color: ["#3478c8", "#a52b42", "#087355", "#73478c", "#e0882e", "#c65f9f", "#866c35", "#4b8da3"][MARKET_ASSETS.findIndex((asset) => asset.ticker === row.ticker)] }}>{row.ticker}</span>)}</p></>;
+          return <><svg className="portfolioHistory" viewBox="0 0 600 180" role="img" aria-label={lang === "it" ? "Confronto normalizzato" : "Normalized comparison"}>{series.map((row) => <polyline key={row.ticker} fill="none" stroke={seriesColor(row.ticker)} strokeWidth="2" points={row.series.map((point, index) => `${row.series.length === 1 ? 300 : index / (row.series.length - 1) * 590 + 5},${175 - (point.value - low) / (high - low || 1) * 170}`).join(" ")} />)}</svg>
+            <p>{series.map((row) => <span key={row.ticker} style={{ marginRight: 12, color: seriesColor(row.ticker) }}>{assetLabel(row.ticker)} ({row.ticker})</span>)}</p></>;
         })()}
       </details>}
       <details className="marketDetails"><summary>{t.why}</summary><p>{lang === "it" ? "Prezzi rettificati Yahoo e cambi di riferimento BCE alla stessa data, o ultima pubblicazione precedente entro 7 giorni. I periodi usano sedute comuni: settimana circa cinque sedute, mese e anno date di calendario, inizio anno dalla chiusura dell'anno precedente. Volatilità giornaliera annualizzata e media su sedute comuni. RVOL riguarda l'ultima seduta disponibile del singolo ETF, non necessariamente la seduta comune; non misura flussi. Tasse e costi di negoziazione esclusi." : "Yahoo adjusted prices and ECB reference rates on the same date, or the latest previous rate within 7 days. Periods use common sessions: week about five sessions; month and year calendar dates; year to date starts at the prior year close. Annualized daily volatility and average use common sessions. Relative volume uses each ETF's latest session, not necessarily the common date; it is not a fund flow. Taxes and trading costs excluded."}</p></details>

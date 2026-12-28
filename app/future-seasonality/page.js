@@ -7,6 +7,7 @@ import { Table } from "../../components/ui/table.js";
 import { ALL_FAMOUS_ETF_TICKERS, getTickerCategories } from "../../lib/etfs";
 import { categoryLabel } from "../../lib/category-labels";
 import { buildResearchTimeline, compareResearchCandidates, parseCalendarDate, researchFunnel, researchQualityIssue } from "../../lib/seasonality-research";
+import { buildCombinedRanking } from "../../lib/combined-ranking";
 import { researchAdmissionReason, researchAssessment, researchNotice, researchTheme } from "../../lib/seasonality-notices";
 import { validRegistrationOutcome, validateRegistrations } from "../../lib/local-backup";
 import Navigation from "../navigation.js";
@@ -149,6 +150,7 @@ export default function FutureSeasonalityPage() {
   const [registrationsLoaded, setRegistrationsLoaded] = useState(false);
   const [registrationError, setRegistrationError] = useState("");
   const [sensitivityStates, setSensitivityStates] = useState({});
+  const [combined, setCombined] = useState(null);
   const abortRef = useRef(null);
   const registrationsRef = useRef([]);
   const t = I18N[lang];
@@ -235,9 +237,11 @@ export default function FutureSeasonalityPage() {
     setExportError("");
     setRetryNotice("");
     setSensitivityStates({});
+    setCombined(null);
     setProgress({ done: 0, total: tickers.length, tickers, scope, startedAt: new Date().toISOString(), cancelled: false, mode, start, end, regime, trend, coverage, minSuccess, minAverage, splitYear, costPct, walkForward });
     let cursor = 0;
     const collected = [];
+    const collectedReports = [];
     await Promise.all(Array.from({ length: Math.min(3, tickers.length) }, async () => {
       while (cursor < tickers.length && !controller.signal.aborted) {
         const ticker = tickers[cursor++];
@@ -256,7 +260,9 @@ export default function FutureSeasonalityPage() {
           const newRows = results.map((result) => ({ ticker, reference, name: data.name, ...result, snapshotId, qualifyingWindows: data.qualifyingWindows, firstPriceDate: data.firstPriceDate, lastPriceDate: data.lastPriceDate, fetchedAt: data.fetchedAt, archive: data.archive, benchmarkArchive: data.benchmarkArchive }));
           collected.push(...newRows);
           setRows((current) => [...current, ...newRows]);
-          setReports((current) => [...current, { ...metadata, ticker, resultCount: results.length }]);
+          const report = { ...metadata, ticker, resultCount: results.length };
+          collectedReports.push(report);
+          setReports((current) => [...current, report]);
         } catch (e) {
           if (e.name !== "AbortError") {
             const message = e.message || String(e);
@@ -278,6 +284,20 @@ export default function FutureSeasonalityPage() {
         }
       }));
     }
+    if (!controller.signal.aborted) {
+      setCombined({ status: "loading" });
+      try {
+        const result = await buildCombinedRanking(collected, collectedReports, {
+          signal: controller.signal, today: new Date().toISOString().slice(0, 10),
+        });
+        setCombined({ status: "done", ...result });
+      } catch (e) {
+        if (!controller.signal.aborted && e.name !== "AbortError") {
+          setCombined({ status: "error", error: e.message || String(e) });
+        }
+      }
+    }
+    if (controller.signal.aborted) setCombined({ status: "cancelled" });
     setProgress((current) => ({ ...current, cancelled: controller.signal.aborted, finishedAt: new Date().toISOString() }));
     setRunning(false);
     if (abortRef.current === controller) abortRef.current = null;
@@ -482,6 +502,7 @@ export default function FutureSeasonalityPage() {
       {warnings.length > 0 && <details><summary className="error">{text("Benchmark SPY non disponibile", "SPY benchmark unavailable")} ({warnings.length})</summary><ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></details>}
       {priceWarnings.length > 0 && <details><summary className="error">{text("Quotazioni senza chiusura rettificata escluse", "Quotes without adjusted close excluded")} ({priceWarnings.length})</summary><ul>{priceWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></details>}
       {metadataWarnings.length > 0 && <details><summary className="error">{text("Metadati o cambio non disponibili", "Metadata or exchange rate unavailable")} ({metadataWarnings.length})</summary><ul>{metadataWarnings.map((report) => <li key={report.ticker}>{report.ticker}: {[report.metadataError, report.fx?.error].filter(Boolean).join("; ")}</li>)}</ul></details>}
+      {progress && <CombinedRanking key={progress.startedAt} combined={combined} reports={reports} lang={lang} />}
       {!running && best && <ResearchOverview item={best} lang={lang} splitYear={progress.splitYear} mode={progress.mode} />}
       {!running && progress?.walkForward && <WalkForwardResults reports={reports} lang={lang} />}
       {!running && sortedRows.length > 0 && <ResearchTimeline rows={sortedRows} start={progress.start} end={progress.end} lang={lang} />}
@@ -520,6 +541,100 @@ function futureDate(offset) {
   const date = new Date();
   date.setUTCDate(date.getUTCDate() + offset);
   return date.toISOString().slice(0, 10);
+}
+
+function CombinedRanking({ combined, reports, lang }) {
+  const [page, setPage] = useState(1);
+  const [minRsi, setMinRsi] = useState("");
+  const [maxTer, setMaxTer] = useState("");
+  const text = (italian, english) => lang === "it" ? italian : english;
+  const reportsByTicker = useMemo(() => new Map(reports.map((report) => [report.ticker, report])), [reports]);
+  const validFilters = (minRsi === "" || (Number.isFinite(Number(minRsi)) && Number(minRsi) >= 0 && Number(minRsi) <= 100)) &&
+    (maxTer === "" || (Number.isFinite(Number(maxTer)) && Number(maxTer) >= 0));
+  const ranked = combined?.status === "done" ? combined.ranked : [];
+  const filtered = validFilters ? ranked.filter(({ row, context }) => {
+    const ter = reportsByTicker.get(row.ticker)?.expenseRatio;
+    return (minRsi === "" || (Number.isFinite(context.rsi) && context.rsi >= Number(minRsi))) &&
+      (maxTer === "" || (Number.isFinite(ter) && ter <= Number(maxTer)));
+  }) : [];
+  const pageCount = Math.max(1, Math.ceil(filtered.length / 20));
+  const currentPage = Math.min(page, pageCount);
+  const shown = filtered.slice((currentPage - 1) * 20, currentPage * 20);
+  const reasons = {
+    no_benchmark: text("categoria senza benchmark definito", "category has no defined benchmark"),
+    invalid_history: text("snapshot o storico non valido", "invalid snapshot or history"),
+    invalid_date: text("data di riferimento non valida", "invalid reference date"),
+    stale: text("snapshot o seduta oltre sette giorni", "snapshot or session more than seven days old"),
+    insufficient_history: text("meno di 252 sedute disponibili", "fewer than 252 sessions available"),
+    insufficient_common: text("meno di 64 sedute comuni", "fewer than 64 common sessions"),
+    missing_adjusted: text("prezzi rettificati necessari mancanti", "required adjusted prices missing"),
+    exchange_rate: text("cambio o valuta non disponibile", "exchange rate or currency unavailable"),
+    insufficient_seasonality: text("punteggio stagionale non disponibile", "seasonality score unavailable"),
+    request_failed: text("richiesta dati non riuscita", "data request failed"),
+  };
+  const number = (value) => Number.isFinite(value) ? value.toFixed(1) : "–";
+  return <section className="seasonOverview combinedRanking" aria-labelledby="combined-ranking-title">
+    <h2 id="combined-ranking-title">{text("Classifica combinata", "Combined ranking")}</h2>
+    <p className="hint">{text("Zone stagionali ammesse ordinate con segnali di mercato. Punteggio euristico su 100, non probabilità, previsione o consiglio di acquisto.", "Admitted seasonal zones ranked with market signals. Heuristic score out of 100, not a probability, forecast or buy recommendation.")}</p>
+    <p className="seasonResearchNotice">{text("Pesi e soglie sono illustrativi e non sono stati validati con un walk-forward della classifica combinata. Il walk-forward stagionale facoltativo non verifica questo punteggio. Il confronto storico è già usato per selezionare le zone e non è una prova indipendente.", "Weights and thresholds are illustrative and have not been validated with a combined-ranking walk-forward. The optional seasonal walk-forward does not validate this score. The historical comparison is already used to select zones and is not an independent test.")}</p>
+    <details className="combinedMethod"><summary>{text("Come viene calcolata", "How it is calculated")}</summary>
+      <p>{text("Stagionalità 45%: punteggio euristico della scelta, solo per le zone che superano le soglie di confronto e stabilità. Forza relativa 25%: 50 + 2,5 × differenza di rendimento in punti percentuali su 63 sedute comuni, limitato a 0–100.", "Seasonality 45%: heuristic selection score, only for zones passing comparison and stability thresholds. Relative strength 25%: 50 + 2.5 × return difference in percentage points over 63 common sessions, capped at 0–100.")}</p>
+      <p>{text("Trend 15%: quota delle medie a 20, 50 e 200 sedute sotto il prezzo. Rischio 15%: media di (100 − 2 × volatilità annualizzata su 20 chiusure) e (100 + 2 × drawdown massimo su 252 chiusure), ciascuno limitato a 0–100. Oscillazioni e perdite passate non garantiscono il rischio futuro.", "Trend 15%: share of 20-, 50- and 200-session averages below price. Risk 15%: average of (100 − 2 × annualized volatility over 20 closes) and (100 + 2 × maximum drawdown over 252 closes), each capped at 0–100. Past volatility and losses do not guarantee future risk.")}</p>
+      <p>{text("Prezzi rettificati convertiti in EUR con cambi BCE alla seduta o precedente entro sette giorni. Benchmark indicativi: VT azioni, BND obbligazioni, GLD oro fisico; esposizioni e rischi possono differire. Le categorie ambigue e i dati insufficienti o vecchi oltre sette giorni sono esclusi. La classifica può confrontare attività con rischi diversi.", "Adjusted prices converted to EUR using ECB rates on the session or within the previous seven days. Illustrative benchmarks: VT equities, BND bonds, GLD physical gold; exposures and risks can differ. Ambiguous categories and insufficient data or data older than seven days are excluded. The ranking may compare assets with different risks.")}</p>
+      <p>{text("RSI e volume relativo usano lo snapshot ETF fino all'ultima seduta comune; TER dai metadati Yahoo. Non entrano nel punteggio. Un ETF può comparire più volte con finestre diverse; RSI non garantisce un rimbalzo e il volume non indica flussi.", "RSI and relative volume use the ETF snapshot through the latest common session; TER comes from Yahoo metadata. They do not enter the score. An ETF may appear more than once with different windows; RSI does not guarantee a rebound and volume is not fund flow.")}</p>
+    </details>
+    {!combined && <p role="status">{text("Disponibile al termine dell'analisi stagionale.", "Available when the seasonal analysis finishes.")}</p>}
+    {combined?.status === "loading" && <p role="status">{text("Calcolo della classifica combinata e verifica degli storici…", "Calculating the combined ranking and checking histories…")}</p>}
+    {combined?.status === "cancelled" && <p role="status">{text("Analisi interrotta: classifica combinata non calcolata.", "Analysis cancelled: combined ranking not calculated.")}</p>}
+    {combined?.status === "error" && <p className="error" role="alert">{text("Classifica combinata non disponibile", "Combined ranking unavailable")}: {combined.error}</p>}
+    {combined?.status === "done" && <>
+      {combined.excluded.length > 0 && <details className="combinedExcluded"><summary>{text("Dati non disponibili per la classifica combinata", "Data unavailable for the combined ranking")} ({combined.excluded.length})</summary>
+        {combined.excluded.some((item) => item.code === "stale") && <p>{text("Per i dati non aggiornati, aggiorna gli archivi dei ticker interessati e dei benchmark, poi ripeti l'analisi. Le istruzioni sono nel README.", "For stale data, update the affected ticker and benchmark archives, then rerun the analysis. Instructions are in the README.")}</p>}
+        <ul>{combined.excluded.map((item, index) => <li key={`${item.ticker}-${item.startDate || ""}-${index}`}><strong>{item.ticker}</strong>{item.startDate ? ` · ${item.startDate}` : ""}: {reasons[item.code] || item.code}{["exchange_rate", "request_failed"].includes(item.code) && item.detail !== item.code ? ` (${item.detail})` : ""}</li>)}</ul>
+      </details>}
+      {!ranked.length ? <p>{text("Nessuna zona ammessa con tutti i dati necessari. Consulta le esclusioni e lo stato dell'analisi.", "No admitted zone has all required data. Check the exclusions and analysis status.")}</p> : <>
+        <div className="combinedFilters">
+          <label>{text("RSI minimo", "Minimum RSI")}<input type="number" min="0" max="100" step="1" value={minRsi} onChange={(event) => { setMinRsi(event.target.value); setPage(1); }} /></label>
+          <label>{text("TER massimo (%)", "Maximum TER (%)")}<input type="number" min="0" step="0.01" value={maxTer} onChange={(event) => { setMaxTer(event.target.value); setPage(1); }} /></label>
+          {(minRsi !== "" || maxTer !== "") && <button type="button" className="button small" onClick={() => { setMinRsi(""); setMaxTer(""); setPage(1); }}>{text("Azzera filtri", "Clear filters")}</button>}
+        </div>
+        <p className="hint">{text("Con un filtro attivo, i valori mancanti per quel filtro sono esclusi. Ordinamento e punteggi non cambiano.", "An active filter excludes missing values for that filter. Ordering and scores do not change.")}</p>
+        {!validFilters ? <p className="error" role="alert">{text("Inserisci RSI tra 0 e 100 e TER non negativo.", "Enter RSI between 0 and 100 and a non-negative TER.")}</p> : <>
+          <p className="hint">{text("Zone visualizzabili", "Matching zones")}: {filtered.length} / {ranked.length}</p>
+          {shown.length > 0 ? <div className="tableWrap combinedTableWrap" role="region" tabIndex={0} aria-label={text("Classifica combinata, scorri orizzontalmente", "Combined ranking, scroll horizontally")}>
+            <Table className="miniTable combinedTable"><thead><tr>
+              <th>#</th><th>{text("Strumento e finestra", "Instrument and window")}</th><th>{text("Punteggio", "Score")}</th>
+              <th>{text("Stagionalità", "Seasonality")} · 45%</th><th>{text("Forza relativa", "Relative strength")} · 25%</th>
+              <th>Trend · 15%</th><th>{text("Rischio", "Risk")} · 15%</th><th>{text("Contesto", "Context")}</th>
+            </tr></thead><tbody>{shown.map(({ row, context, score }, index) => {
+              const ter = reportsByTicker.get(row.ticker)?.expenseRatio;
+              return <tr key={`${row.ticker}-${row.zoneStart}-${row.startDate}`}>
+                <td>{(currentPage - 1) * 20 + index + 1}</td>
+                <td><strong>{row.ticker}</strong><br />{row.name || "–"}<br /><span className="hint">{row.startDate} → {row.endDate}</span></td>
+                <td><strong className="combinedScore">{number(score)} / 100</strong></td>
+                <td>{number(row.ranking)} / 100</td><td>{number(context.scores.relative)} / 100</td>
+                <td>{number(context.scores.trend)} / 100</td><td>{number(context.scores.risk)} / 100</td>
+                <td><details><summary>{text("Metriche e fonti", "Metrics and sources")}</summary>
+                  <p>{text("Benchmark", "Benchmark")}: {context.benchmark} · {context.startDate} → {context.date}<br />
+                    {text("Differenza rendimento", "Return difference")}: {context.relative >= 0 ? "+" : ""}{context.relative.toFixed(2)} pp<br />
+                    {text("Volatilità annualizzata", "Annualized volatility")}: {number(context.volatility)}% · {text("drawdown massimo", "maximum drawdown")}: {pct(context.drawdown)}<br />
+                    RSI: {number(context.rsi)} · RVOL: {number(context.rvol)} · TER: {Number.isFinite(ter) ? `${ter.toFixed(2)}%` : "–"}<br />
+                    {text("Snapshot ETF", "ETF snapshot")}: #{row.archive.id} · {row.archive.fetchedAt}<br />
+                    {text("Snapshot benchmark", "Benchmark snapshot")}: #{context.benchmarkArchive.id} · {context.benchmarkArchive.fetchedAt}
+                  </p>
+                </details></td>
+              </tr>;
+            })}</tbody></Table>
+          </div> : <p>{text("Nessuna zona corrisponde ai filtri.", "No zones match the filters.")}</p>}
+          {pageCount > 1 && <nav className="tablePagination" aria-label={text("Pagine classifica combinata", "Combined ranking pages")}>
+            <button type="button" className="button small" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>{text("Precedente", "Previous")}</button>
+            <span>{text("Pagina", "Page")} {currentPage} / {pageCount}</span>
+            <button type="button" className="button small" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>{text("Successiva", "Next")}</button>
+          </nav>}
+        </>}
+      </>}
+    </>}
+  </section>;
 }
 
 function RegisteredSelections({ registrations, loaded, error, lang, onSaveOutcome }) {

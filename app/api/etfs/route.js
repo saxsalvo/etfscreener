@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { ALL_FAMOUS_ETF_TICKERS, getTickerCategories } from "../../../lib/etfs";
 import { yahooFinance, priceOf, normalizeExpenseRatio, normalizeDateValue, ageInYears, withTimeout, NO_VALIDATE } from "../../../lib/yahoo";
 import { cacheGet, cacheSet } from "../../../lib/cache";
-import { computeLongTermMetrics } from "../../../lib/technical-metrics";
+import { computeLongTermMetrics, computeRsi, relativeVolume, rollingDrawdown, standardDeviation } from "../../../lib/technical-metrics";
 import { parseTickerSelection } from "../../../lib/etf-selection";
 import { screenerReturns } from "../../../lib/screener-returns";
 import { researchSeriesQuality } from "../../../lib/seasonality-research";
@@ -21,15 +21,6 @@ function average(values) {
   return valid.reduce((total, value) => total + value, 0) / valid.length;
 }
 
-function standardDeviation(values) {
-  if (!values || values.length === 0) return null;
-  const valid = values.filter((value) => value != null && Number.isFinite(value));
-  if (valid.length < 2) return null;
-  const mean = average(valid);
-  const variance = valid.reduce((total, value) => total + (value - mean) ** 2, 0) / valid.length;
-  return Math.sqrt(variance);
-}
-
 function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
 }
@@ -39,23 +30,6 @@ function getTrendLabel(current, sma20, sma50, sma200) {
   if (current > sma20 && sma20 > sma50 && sma50 > sma200) return "Forte";
   if (current > sma20 || current > sma50 || sma20 > sma50) return "Neutro";
   return "Debole";
-}
-
-function computeRsi(closes, period = 14) {
-  if (!closes || closes.length < period + 1) return null;
-  const recent = closes.slice(-period - 1);
-  let gains = 0;
-  let losses = 0;
-  for (let i = 1; i < recent.length; i += 1) {
-    const delta = recent[i] - recent[i - 1];
-    if (delta >= 0) gains += delta;
-    else losses += Math.abs(delta);
-  }
-  const avgGain = gains / period;
-  const avgLoss = losses / period;
-  if (avgLoss === 0) return avgGain === 0 ? 50 : 100;
-  const rs = avgGain / avgLoss;
-  return 100 - 100 / (1 + rs);
 }
 
 function computeSma(closes, period) {
@@ -82,28 +56,9 @@ function streakPositiveDays(closes, days = 20) {
   return streak;
 }
 
-function relativeVolume(currentVolume, volumeHistory) {
-  if (currentVolume == null || !volumeHistory?.length) return null;
-  const avgVolume = average(volumeHistory.slice(-20));
-  if (!avgVolume || avgVolume <= 0) return null;
-  return currentVolume / avgVolume;
-}
-
 function distanceFromSma(price, sma) {
   if (price == null || sma == null || sma === 0) return null;
   return ((price / sma) - 1) * 100;
-}
-
-function rollingDrawdown(closes) {
-  if (!closes || !closes.length) return null;
-  let peak = closes[0];
-  let maxDrawdown = 0;
-  for (const value of closes) {
-    if (value > peak) peak = value;
-    const drawdown = ((value / peak) - 1) * 100;
-    if (drawdown < maxDrawdown) maxDrawdown = drawdown;
-  }
-  return maxDrawdown;
 }
 
 function quoteOnOrBefore(quotes, targetDate) {

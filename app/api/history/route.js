@@ -31,7 +31,8 @@ export async function GET(request) {
       .filter((quote) => quote.date && Number.isFinite(priceOf(quote)) && priceOf(quote) > 0)
       .map((quote) => ({ date: new Date(quote.date).toISOString().slice(0, 10), price: priceOf(quote),
         closePrice: Number.isFinite(quote.close) && quote.close > 0 ? quote.close : null,
-        adjustedPrice: Number.isFinite(quote.adjclose) && quote.adjclose > 0 ? quote.adjclose : null }))
+        adjustedPrice: Number.isFinite(quote.adjclose) && quote.adjclose > 0 ? quote.adjclose : null,
+        volume: Number.isFinite(quote.volume) && quote.volume >= 0 ? quote.volume : null }))
       .sort((a, b) => a.date.localeCompare(b.date));
     if (prices.length < 2) throw new Error("Storico insufficiente");
     const splitEvents = (chart?.events?.splits || []).map((split) => ({

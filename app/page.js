@@ -12,6 +12,7 @@ import { CUSTOM_METRICS, normalizeProfile, PROFILE_METRICS } from "../lib/invest
 import { screeningInsights, isKnownLeveraged } from "../lib/screening-insights.js";
 import { categoryLabel } from "../lib/category-labels.js";
 import { fundFacts, groupListings, screenerGroup, trendStrength } from "../lib/screener-presentation.js";
+import { CATEGORICAL_COLUMN_KEYS, NUMERIC_COLUMN_KEYS, columnFilterOptions, columnPassesFilter, getColumnNumericValue } from "../lib/screener-filters.js";
 import { useScreenerTable } from "../lib/screener-table.js";
 import { ALL_FAMOUS_ETF_TICKERS } from "../lib/etfs.js";
 import { clearCachedQuotes, readCachedQuotes, saveCachedQuotes } from "../lib/quote-cache.js";
@@ -1121,64 +1122,7 @@ function localizedTrendLabel(value, t) {
   if (normalized === "positive") return t.trendStrong;
   if (normalized === "neutral") return t.trendNeutral;
   if (normalized === "weak") return t.trendWeak;
-  return "-";
-}
-
-const NUMERIC_COLUMN_KEYS = new Set([
-  "ter",
-  "score",
-  "price",
-  "dailyReturn",
-  "threeDayReturn",
-  "weekReturn",
-  "monthReturn",
-  "year1Return",
-  "year3Return",
-  "year5Return",
-  "year10Return",
-  "rsi14",
-  "positive10",
-  "positive20",
-  "streak",
-  "distanceSma20",
-  "distanceSma200",
-  "rvol",
-  "volatility20d",
-  "drawdownFromAth",
-  "range52wPosition",
-  "distance52wHigh",
-  "maxDrawdown52w",
-  "netAssets",
-]);
-
-function getColumnNumericValue(key, row) {
-  if (key === "rvol") return row.relativeVolume;
-  if (key === "smaCross") return row.smaCross?.distancePercent;
-  return row[key];
-}
-
-function getColumnFilterValues(key, row, t) {
-  if (key === "ticker") return [row.ticker];
-  if (key === "name") return [row.name || row.ticker];
-  if (key === "category") return row.categories && row.categories.length ? row.categories : ["-"];
-  if (key === "currency") return [row.currency || "-"];
-  if (key === "trend") return [row.trend || "unavailable"];
-  if (key === "borsa") return [row.exchange || "-"];
-  return [];
-}
-
-function columnPassesFilter(key, filterValue, row, t) {
-  if (!filterValue) return true;
-  if (NUMERIC_COLUMN_KEYS.has(key)) {
-    const { min, max } = filterValue;
-    const value = getColumnNumericValue(key, row);
-    if (min !== "" && min != null && (value == null || !Number.isFinite(Number(value)) || Number(value) < Number(min))) return false;
-    if (max !== "" && max != null && (value == null || !Number.isFinite(Number(value)) || Number(value) > Number(max))) return false;
-    return true;
-  }
-  if (!filterValue.length) return true;
-  const values = getColumnFilterValues(key, row, t);
-  return values.some((v) => filterValue.includes(v));
+  return t.trendUnavailable;
 }
 
 function tooltip(title, body) {
@@ -1300,6 +1244,7 @@ export default function Home() {
     trendStrong: lang === "it" ? "Trend positivo" : "Positive trend",
     trendNeutral: lang === "it" ? "Neutro" : "Neutral",
     trendWeak: lang === "it" ? "Debole" : "Weak",
+    trendUnavailable: lang === "it" ? "Non disponibile" : "Unavailable",
     columns: {
       ...I18N[lang].columns,
       category: lang === "it" ? "Cosa contiene" : "Exposure",
@@ -1518,23 +1463,13 @@ export default function Home() {
 
   const categories = useMemo(() => [...new Set(rows.flatMap((r) => r.categories || []))].sort((a, b) => categoryLabel(a, lang).localeCompare(categoryLabel(b, lang), lang)), [rows, lang]);
 
-  const columnOptionsMap = useMemo(() => {
-    const ok = rows.filter((r) => r.ok).map((r) => ({ ...r, trend: trendStrength(r).label }));
-    const map = {};
-    for (const key of ["ticker", "name", "category", "currency", "trend", "borsa"]) {
-      const values = ok.flatMap((r) => getColumnFilterValues(key, r, t));
-      map[key] = [...new Set(values)].sort((a, b) => String(key === "category" ? categoryLabel(a, lang) : a).localeCompare(String(key === "category" ? categoryLabel(b, lang) : b), lang));
-    }
-    return map;
-  }, [rows, t, lang]);
-
-  const filtered = useMemo(() => {
+  const availableRows = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
     const min = minAum === "" ? null : Number(minAum) * 1e6;
     const mt = maxTer === "" ? null : Number(maxTer);
     const ex = new Set(excluded);
 
-    const data = rows.map((row) => {
+    return rows.map((row) => {
       const trend = trendStrength(row);
       return { ...row, score: trend.score, trend: trend.label };
     }).filter((x) => {
@@ -1555,11 +1490,22 @@ export default function Home() {
       if (min != null && (x.netAssets == null ? missing !== "include" : x.netAssets < min)) return false;
       if (mt != null && (x.ter == null ? missing !== "include" : x.ter > mt)) return false;
       if (missing === "exclude" && (x.netAssets == null || x.ter == null)) return false;
-      for (const [key, value] of Object.entries(deferredColumnFilters)) {
-        if (!columnPassesFilter(key, value, x, t)) return false;
-      }
       return true;
     });
+  }, [rows, assetGroup, deferredSearch, only, excluded, excludeLeveraged, minAum, maxTer, missing, lang, watchlistOnly, watchlist]);
+
+  const columnOptionsMap = useMemo(() => {
+    const map = {};
+    for (const key of CATEGORICAL_COLUMN_KEYS) {
+      const values = columnFilterOptions(availableRows, deferredColumnFilters, key);
+      map[key] = values.sort((a, b) => String(key === "category" ? categoryLabel(a, lang) : a).localeCompare(String(key === "category" ? categoryLabel(b, lang) : b), lang));
+    }
+    return map;
+  }, [availableRows, deferredColumnFilters, lang]);
+
+  const filtered = useMemo(() => {
+    const data = availableRows.filter((row) => Object.entries(deferredColumnFilters)
+      .every(([key, value]) => columnPassesFilter(key, value, row)));
 
     data.sort((a, b) => {
       const { key, dir } = sort;
@@ -1583,7 +1529,7 @@ export default function Home() {
     });
 
     return groupListings(data);
-  }, [rows, assetGroup, deferredSearch, only, excluded, excludeLeveraged, minAum, maxTer, missing, sort, deferredColumnFilters, t, lang, watchlistOnly, watchlist]);
+  }, [availableRows, sort, deferredColumnFilters, lang]);
 
   const capitalFlow = useMemo(() => {
     const availableRows = rows.filter((row) => row.ok);
@@ -1864,8 +1810,8 @@ export default function Home() {
           </tr>
         );
       })}
-      {!filtered.length && !loading && (
-        <tr><td colSpan={Math.max(orderedVisibleColumns.length, 1)} className="loadingBox">{t.noResults}</td></tr>
+      {!filtered.length && (
+        <tr><td colSpan={Math.max(orderedVisibleColumns.length, 1)} className="loadingBox">{loading ? (lang === "it" ? "Nessun risultato tra gli strumenti già caricati; caricamento in corso." : "No results among loaded instruments yet; loading continues.") : t.noResults}</td></tr>
       )}
     </tbody>
   ), [pageRows, filtered.length, orderedVisibleColumns, t, watchlist, loading, viewMode, lang]);
@@ -2084,7 +2030,7 @@ export default function Home() {
                     onSort={() => doSort(key)}
                     filterType={key === "insights" ? null : NUMERIC_COLUMN_KEYS.has(key) ? "numeric" : "categorical"}
                     filterOptions={columnOptionsMap[key]}
-                    formatFilterOption={key === "category" ? (category) => categoryLabel(category, lang) : key === "trend" ? (value) => localizedTrendLabel(value, t) : undefined}
+                    formatFilterOption={key === "category" ? (category) => categoryLabel(category, lang) : key === "trend" ? (value) => localizedTrendLabel(value, t) : key === "smaCross" ? (value) => value === "golden" ? "Golden" : value === "death" ? "Death" : (lang === "it" ? "Non disponibile" : "Unavailable") : undefined}
                     filterValue={columnFilters[key]}
                     isFilterOpen={openFilterKey === key}
                     onFilterOpenChange={(open) => setOpenFilterKey(open ? key : null)}
@@ -2193,7 +2139,7 @@ export default function Home() {
         />
       )}
 
-      {analysisModal && <InstrumentModal row={analysisModal.row} lang={lang} t={t} watchlist={watchlist} onToggleWatchlist={toggleWatchlist} onSelect={(row) => setAnalysisModal((current) => ({ ...current, row: { ...row, listings: current.row.listings } }))} onSimulate={(row) => { setAnalysisModal(null); startPurchase(row, { trendLabel: localizedTrendLabel(trendStrength(row).label, t) }); }} onClose={() => setAnalysisModal(null)} />}
+      {analysisModal && <InstrumentModal row={analysisModal.row} lang={lang} t={t} focusTrend watchlist={watchlist} onToggleWatchlist={toggleWatchlist} onSelect={(row) => setAnalysisModal((current) => ({ ...current, row: { ...row, listings: current.row.listings } }))} onSimulate={(row) => { setAnalysisModal(null); startPurchase(row, { trendLabel: localizedTrendLabel(trendStrength(row).label, t) }); }} onClose={() => setAnalysisModal(null)} />}
 
       {preferencesHydrated && cookieConsent == null && (
         <CookieConsentModal
@@ -2484,25 +2430,35 @@ function SimulationsModal({ t, lang, simulations, rows, onClose, onRemove }) {
   );
 }
 
-function InstrumentModal({ row, lang, t, watchlist, onToggleWatchlist, onSelect, onSimulate, onClose }) {
+function InstrumentModal({ row, lang, t, focusTrend = false, watchlist, onToggleWatchlist, onSelect, onSimulate, onClose }) {
   const modalRef = useModalFocus(onClose);
   const trend = trendStrength(row);
   const facts = fundFacts(row);
   const unknown = lang === "it" ? "Non disponibile" : "Unavailable";
+  const trendDetails = <section aria-label={lang === "it" ? "Dettaglio andamento" : "Trend details"}>
+    <h3>{lang === "it" ? "Andamento e forza del trend" : "Trend and trend strength"}</h3>
+    <p><strong>{localizedTrendLabel(trend.label, t)} · {t.columns.score}: {trend.score == null ? unknown : `${trend.score}/100`}</strong></p>
+    <p>{lang === "it" ? "Prezzo" : "Price"}: {formatPrice(row.price, row.currency)} · SMA20: {formatPrice(row.sma20, row.currency)} · SMA50: {formatPrice(row.sma50, row.currency)} · SMA200: {formatPrice(row.sma200, row.currency)}</p>
+    {trend.comparisons.length ? <ul className="statusReasonList">{[20, 50, 200].map((days, index) => <li key={days}>{lang === "it" ? "Il prezzo è" : "Price is"} {trend.comparisons[index] ? (lang === "it" ? "sopra" : "above") : (lang === "it" ? "sotto o pari a" : "at or below")} {lang === "it" ? "la media a" : "the average over"} {days} {lang === "it" ? "sedute" : "sessions"}.</li>)}</ul> : <p>{lang === "it" ? "Dati insufficienti per il trend: servono prezzo e tutte e tre le medie." : "Insufficient trend data: price and all three averages are required."}</p>}
+    <details><summary>{lang === "it" ? "Formula e limiti" : "Formula and limits"}</summary><p>{lang === "it" ? "100 × medie sotto il prezzo / 3, arrotondato. Non considera entità del movimento, rischio o rendimenti futuri." : "100 × averages below price / 3, rounded. This ignores magnitude, risk and future returns."}</p></details>
+  </section>;
   return <div className="modalBackdrop" onMouseDown={onClose}>
     <div ref={modalRef} tabIndex={-1} className="modal" role="dialog" aria-modal="true" aria-label={row.name || row.ticker} onMouseDown={(event) => event.stopPropagation()}>
       <div className="modalHead"><div><h2>{row.name || row.ticker}</h2><p>{row.ticker} · {row.exchange || "-"} · {row.currency || "-"}</p></div><button className="button" onClick={onClose}>{t.modalClose}</button></div>
       <p className="hint">{lang === "it" ? "Dati della quotazione selezionata, non combinati con le altre borse." : "Data belong to the selected listing and are not combined across exchanges."}</p>
       {row.listings?.length > 1 && <div><strong>{lang === "it" ? "Quotazioni disponibili nei risultati" : "Listings available in results"}</strong><div className="actions">{row.listings.map((item) => <button key={item.ticker} className={`button small ${item.ticker === row.ticker ? "primary" : ""}`} onClick={() => onSelect(item)}>{item.ticker} · {item.exchange || "—"} · {item.currency || "—"}</button>)}</div></div>}
-      <h3>{lang === "it" ? "Scheda del fondo" : "Fund facts"}</h3>
+      {focusTrend && trendDetails}
+      <details open={!focusTrend}>
+      <summary><strong>{lang === "it" ? "Scheda del fondo" : "Fund facts"}</strong></summary>
+      <p className="hint">{lang === "it" ? "I dati mancanti non sono forniti da Yahoo o non sono verificati localmente; non vengono dedotti dai prezzi." : "Missing facts are not supplied by Yahoo or verified locally; they are not inferred from prices."}</p>
       <dl>
-        <dt>{lang === "it" ? "Esposizione indicativa" : "Indicative exposure"}</dt><dd>{(row.categories || []).length ? row.categories.map((category) => categoryLabel(category, lang)).join(" · ") : unknown}</dd>
+        <dt>{lang === "it" ? "Esposizione indicativa" : "Indicative exposure"}</dt><dd>{facts.replication === "physical" && facts.group === "gold" ? (lang === "it" ? "Oro fisico" : "Physical gold") : (row.categories || []).length ? row.categories.map((category) => categoryLabel(category, lang)).join(" · ") : unknown}</dd>
         <dt>ISIN</dt><dd>{facts.isin || unknown}</dd>
-        <dt>{lang === "it" ? "Distribuzione" : "Distribution"}</dt><dd>{facts.distribution === "accumulation" ? (lang === "it" ? "Accumulazione, indicata nel nome della classe locale; verificare la scheda" : "Accumulating, indicated in the local share-class name; check the fund document") : unknown}</dd>
-        <dt>{lang === "it" ? "Replica" : "Replication"}</dt><dd>{unknown}</dd>
+        <dt>{lang === "it" ? "Distribuzione" : "Distribution"}</dt><dd>{facts.distribution === "accumulation" ? (lang === "it" ? "Accumulazione, indicata nel nome della classe locale; verificare la scheda" : "Accumulating, indicated in the local share-class name; check the fund document") : facts.distribution === "none" ? (lang === "it" ? "Nessun reddito distribuito" : "No income distributed") : unknown}</dd>
+        <dt>{lang === "it" ? "Replica" : "Replication"}</dt><dd>{facts.replication === "physical" ? (lang === "it" ? "Fisica" : "Physical") : unknown}</dd>
         <dt>{lang === "it" ? "Copertura valutaria" : "Currency hedging"}</dt><dd>{unknown}</dd>
-        <dt>{lang === "it" ? "Domicilio" : "Domicile"}</dt><dd>{unknown}</dd>
-        <dt>UCITS</dt><dd>{unknown}</dd>
+        <dt>{lang === "it" ? "Domicilio" : "Domicile"}</dt><dd>{facts.domicile === "Ireland" ? (lang === "it" ? "Irlanda" : "Ireland") : unknown}</dd>
+        <dt>UCITS</dt><dd>{facts.ucits === false ? (lang === "it" ? "No" : "No") : unknown}</dd>
         <dt>{lang === "it" ? "Dimensione del fondo" : "Fund size"}</dt><dd>{row.netAssets == null ? unknown : `${formatAum(row.netAssets)} · ${lang === "it" ? "valuta non verificata" : "currency unverified"}`}</dd>
         <dt>{lang === "it" ? "Seduta dei prezzi" : "Price session"}</dt><dd>{row.lastDate ? new Date(row.lastDate).toLocaleDateString(lang === "it" ? "it-IT" : "en-US") : unknown}</dd>
         <dt>{lang === "it" ? "Fonte e aggiornamento" : "Source and retrieved"}</dt><dd>Yahoo Finance · {row.fetchedAt ? new Date(row.fetchedAt).toLocaleString(lang === "it" ? "it-IT" : "en-US") : unknown}</dd>
@@ -2510,10 +2466,9 @@ function InstrumentModal({ row, lang, t, watchlist, onToggleWatchlist, onSelect,
       </dl>
       {facts.source && <p><a href={facts.source} target="_blank" rel="noreferrer">{lang === "it" ? "Scheda della classe e documenti del fondo" : "Share-class factsheet and fund documents"}</a> · {lang === "it" ? "fonte locale, data di verifica non disponibile" : "local source, verification date unavailable"}</p>}
       <p className="hint">{lang === "it" ? "Composizione effettiva, valuta degli strumenti sottostanti e documenti non sono verificati automaticamente." : "Actual holdings, underlying currency exposure and documents are not automatically verified."}</p>
+      </details>
       {row.priceQuality && <p className="hint">{lang === "it" ? "Qualità della serie" : "Series quality"}: {row.priceQuality.status === "invalid" ? (lang === "it" ? "sospetta: verificare" : "suspicious: verify") : row.priceQuality.status === "insufficient" ? (lang === "it" ? "storico insufficiente per il controllo" : "insufficient history for the check") : (lang === "it" ? "nessuna anomalia rilevata dal controllo euristico" : "no anomaly detected by the heuristic")} · {lang === "it" ? "rettifiche mancanti" : "missing adjustments"}: {row.missingAdjusted ?? unknown}</p>}
-      <p><strong>{t.columns.score}: {trend.score ?? "-"}/100 · {localizedTrendLabel(trend.label, t)}</strong></p>
-      {trend.comparisons.length ? <ul className="statusReasonList">{[20, 50, 200].map((days, index) => <li key={days}>{lang === "it" ? "Il prezzo è" : "Price is"} {trend.comparisons[index] ? (lang === "it" ? "sopra" : "above") : (lang === "it" ? "sotto o pari a" : "at or below")} {lang === "it" ? "la media a" : "the average over"} {days} {lang === "it" ? "sedute" : "sessions"}.</li>)}</ul> : <p>{lang === "it" ? "Dati insufficienti per il trend." : "Insufficient data for the trend."}</p>}
-      <details><summary>{lang === "it" ? "Formula e limiti" : "Formula and limits"}</summary><p>{lang === "it" ? "100 × medie sotto il prezzo / 3, arrotondato. Non considera entità del movimento, rischio o rendimenti futuri." : "100 × averages below price / 3, rounded. This ignores magnitude, risk and future returns."}</p></details>
+      {!focusTrend && trendDetails}
       <p>{lang === "it" ? "Prezzo" : "Price"}: {formatPrice(row.price, row.currency)} · 1 {lang === "it" ? "anno" : "year"}: {pct(row.year1Return)} · {t.columns.ter}: {row.ter == null ? "-" : `${fmt(row.ter)}%`}</p>
       <div className="actions"><button className="button" onClick={() => onToggleWatchlist(row.ticker)}>{watchlist.includes(row.ticker) ? (lang === "it" ? "Rimuovi dalla watchlist" : "Remove from watchlist") : (lang === "it" ? "Aggiungi alla watchlist" : "Add to watchlist")}</button><button className="button" onClick={() => onSimulate(row)}>{lang === "it" ? "Simula" : "Simulate"}</button><Link className="button" href={`/future-seasonality?ticker=${encodeURIComponent(row.ticker)}`}>{lang === "it" ? "Stagionalità" : "Seasonality"}</Link><a className="button" href={tradingViewUrl(row.ticker)} target="_blank" rel="noreferrer">{lang === "it" ? "Grafico" : "Chart"}</a></div>
     </div>
