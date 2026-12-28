@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { ALL_FAMOUS_ETF_TICKERS } from "../../../lib/etfs";
 import { cacheGet, cacheSet } from "../../../lib/cache";
 import { yahooFinance, withTimeout, NO_VALIDATE, normalizeDateValue, normalizeExpenseRatio } from "../../../lib/yahoo";
-import { addResearchPaths, parseCalendarDate, prepareResearchHistory, researchAdmission, researchBaseline, researchBenchmarkComparison, researchCandidateZones, researchCorrelation, researchCurrentContext, researchFilteredSummary, researchHoldout, researchPeriod, researchRangeSensitivity, researchSeriesQuality, researchStability, researchWalkForward, researchYearAudit } from "../../../lib/seasonality-research";
+import { addResearchPaths, parseCalendarDate, prepareResearchHistory, researchAdmission, researchBenchmarkComparison, researchCandidateZones, researchCorrelation, researchCurrentContext, researchFilteredSummary, researchPeriod, researchRangeSensitivity, researchSeriesQuality, researchStability, researchWalkForward, researchYearAudit } from "../../../lib/seasonality-research";
 import { archivedChart, getPriceSnapshot } from "../../../lib/price-archive";
 
 export const runtime = "nodejs";
@@ -62,6 +62,19 @@ async function exchangeRate(today) {
 export async function GET(request) {
   const params = new URL(request.url).searchParams;
   const ticker = (params.get("ticker") || "").trim().toUpperCase();
+  const dataId = params.get("training");
+  if (dataId) {
+    const snapshot = snapshots().get(dataId);
+    if (!snapshot || snapshot.ticker !== ticker) return NextResponse.json({ error: "Serie originale scaduta o non disponibile su questo server: ripetere l'analisi." }, { status: 410 });
+    const cutoff = Math.min(snapshot.history.asOf, Date.UTC(snapshot.options.referenceYear + 1, 0, 1));
+    const options = snapshot.options;
+    return NextResponse.json({ ticker, start: snapshot.start, end: snapshot.end, options, history: {
+      prices: snapshot.history.prices.filter((point) => point.time < cutoff),
+      benchmark: snapshot.history.benchmark.filter((point) => point.time < cutoff),
+      missingAdjustedDates: snapshot.history.missingAdjustedDates.filter((date) => parseCalendarDate(date) < cutoff),
+      asOf: cutoff, costPct: snapshot.history.costPct,
+    } });
+  }
   const snapshotId = params.get("sensitivity");
   if (snapshotId) {
     const snapshot = snapshots().get(snapshotId);
@@ -89,7 +102,7 @@ export async function GET(request) {
   const first = parseCalendarDate(start);
   const last = parseCalendarDate(end);
   const now = parseCalendarDate(today);
-  const splitYear = Number(params.get("splitYear") ?? 2015);
+  const splitYear = Number(params.get("splitYear") ?? new Date(now).getUTCFullYear() - 6);
 
   if (!ALL_FAMOUS_ETF_TICKERS.includes(ticker)) return NextResponse.json({ error: "Ticker non presente nel catalogo" }, { status: 400 });
   if (!["exact", "search"].includes(mode) || !["all", "bull", "bear"].includes(regime) || !["all", "up", "down"].includes(trend) ||
@@ -99,7 +112,7 @@ export async function GET(request) {
       !Number.isFinite(minSuccess) || minSuccess < 0 || minSuccess > 100 ||
       !Number.isFinite(costPct) || costPct < 0 || costPct >= 100 ||
       [priceSnapshot, benchmarkSnapshot].some((id) => id != null && (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))) ||
-      !Number.isInteger(splitYear) || splitYear < 1970 || splitYear >= new Date(now).getUTCFullYear() ||
+      !Number.isInteger(splitYear) || splitYear !== new Date(now).getUTCFullYear() - 6 ||
       (minAverageParam != null && (!minAverageParam.trim() || !Number.isFinite(minAverage)))) {
     return NextResponse.json({ error: "Parametri non validi: date future entro un anno, intervallo di ricerca massimo 93 giorni e soglie valide." }, { status: 400 });
   }
@@ -120,7 +133,7 @@ export async function GET(request) {
     const history = prepareResearchHistory(chartResult.value.chart.quotes, benchmarkResult.status === "fulfilled" ? benchmarkResult.value.chart.quotes : [], asOf);
     history.costPct = costPct;
     if (!history.prices.length) throw new Error(`Nessun prezzo di chiusura rettificato valido per ${ticker}`);
-    const quality = researchSeriesQuality(history.prices);
+    const quality = researchSeriesQuality(history.prices.filter((point) => point.time < Date.UTC(splitYear + 1, 0, 1)));
     if (quality.status === "invalid") return NextResponse.json({
       ticker, name: chartResult.value.chart.meta?.longName || chartResult.value.chart.meta?.shortName || null,
       currency: chartResult.value.chart.meta?.currency || null, quality, asOf, fetchedAt: chartResult.value.archive.fetchedAt,
@@ -132,7 +145,7 @@ export async function GET(request) {
       results: [],
     });
     if (!benchmarkError && history.benchmark.length < 200) benchmarkError = "Storico SPY rettificato insufficiente per SMA200";
-    const options = { regime, trend, coverage, minSuccess, minAverage, referenceYear: splitYear, mode, resultLimit: null, baselineCache: new Map() };
+    const options = { regime, trend, coverage, minSuccess, minAverage, referenceYear: splitYear, mode, resultLimit: null };
     const { analysis, candidates, zones } = researchCandidateZones(history, start, end, options, ticker);
     const summary = summaryResult.status === "fulfilled" ? summaryResult.value : null;
     const inceptionDate = normalizeDateValue(summary?.defaultKeyStatistics?.fundInceptionDate);
@@ -150,7 +163,7 @@ export async function GET(request) {
       fx: fxResult.status === "fulfilled" ? fxResult.value : { pair: "EUR/USD", rate: null, date: null, error: String(fxResult.reason?.message || fxResult.reason) },
       correlation: researchCorrelation(history),
       quality,
-      snapshotId: mode === "search" && zones.some((zone) => zone.representative.admission.eligible)
+      snapshotId: zones.length
         ? saveSnapshot({ ticker, history, start, end, options, zones: zones.filter((zone) => zone.representative.admission.eligible).map(({ startDate, endDate }) => ({ startDate, endDate })) }) : null,
       asOf,
       fetchedAt: chartResult.value.archive.fetchedAt,
@@ -170,10 +183,12 @@ export async function GET(request) {
       admittedWindows: candidates.filter((candidate) => candidate.admission.eligible).length,
       results: zones.map((zone) => {
         const result = zone.representative;
-        const holdout = researchHoldout(history, result, splitYear, options);
+        const verificationOptions = { ...options, regime: "all", trend: "all" };
+        const comparison = researchPeriod(history, result, splitYear + 1, splitYear + 5, verificationOptions);
+        const holdout = comparison;
         const stability = result.stability ?? (result.score == null ? { valid: 0, stable: 0 } : researchStability(history, result, options));
-        const baseline = researchBaseline(history, result, options);
-        const admission = researchAdmission(result.comparison, result.comparisonBaseline, stability);
+        const baseline = result.baseline;
+        const admission = researchAdmission(result.selection, baseline, stability);
         const earliestYear = new Date(history.prices[0].time).getUTCFullYear();
         const allHistory = researchPeriod(history, result, earliestYear, new Date(history.asOf).getUTCFullYear(), options);
         const finalCheck = researchPeriod(history, result, splitYear + 6, splitYear + 10, options);
@@ -184,10 +199,12 @@ export async function GET(request) {
           zoneWindows: zone.windows.length,
           zoneAdmitted: zone.windows.filter((window) => window.admission.eligible).length,
           selection: researchFilteredSummary(result.observations, options),
+          comparison,
+          comparisonBaseline: baseline,
           finalCheck,
           allHistory,
           latestOutcome: allHistory.observations.find((observation) => Number(observation.exitDate.slice(0, 4)) > splitYear + 10) ?? null,
-          yearAudit: researchYearAudit(history, result, result.comparison, finalCheck, allHistory, { ...options, inceptionDate: inceptionDate ? inceptionDate.toISOString().slice(0, 10) : null }),
+          yearAudit: researchYearAudit(history, result, comparison, finalCheck, allHistory, { ...options, inceptionDate: inceptionDate ? inceptionDate.toISOString().slice(0, 10) : null }),
           benchmarkComparison: researchBenchmarkComparison(history, allHistory.observations),
           holdout,
           stability,

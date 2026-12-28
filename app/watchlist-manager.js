@@ -91,7 +91,7 @@ export default function WatchlistManager({ watchlist, setWatchlist, lang }) {
     try {
       if (file.size > 5_000_000) throw new Error(it ? "File troppo grande (massimo 5 MB)." : "File too large (maximum 5 MB).");
       const backup = parseLocalBackup(await file.text());
-      if (!window.confirm(it ? "Sostituire watchlist, note, registrazioni, bozze, simulazioni e avvisi con il backup? Anche i dati assenti nel file verranno rimossi. La pagina verrà ricaricata." : "Replace watchlist, notes, registrations, drafts, simulations and alerts with the backup? Data absent from the file will also be removed. The page will reload.")) return;
+      if (!window.confirm(it ? "Sostituire watchlist, note, registrazioni, bozze, simulazioni e avvisi con il backup? I backup precedenti senza registro classifiche conservano quello attuale. La pagina verrà ricaricata." : "Replace watchlist, notes, registrations, drafts, simulations and alerts with the backup? Older backups without a ranking registry preserve the current one. The page will reload.")) return;
       restoreLocalBackup(localStorage, backup);
       window.location.reload();
     } catch (error) {
@@ -110,7 +110,7 @@ export default function WatchlistManager({ watchlist, setWatchlist, lang }) {
       </div>
       <details>
         <summary>{it ? "Backup locale completo" : "Complete local backup"}</summary>
-        <p className="hint">{it ? "Include watchlist, tutte le note, finestre registrate, bozze salvate di posizioni e registro, simulazioni e impostazioni avvisi. Non include questionario, dati non salvati, preferenze grafiche o archivio prezzi. Il file resta sul dispositivo: custodiscilo perché contiene dati finanziari." : "Includes watchlist, all notes, registered windows, saved position and ledger drafts, simulations and alert settings. Excludes questionnaire, unsaved data, display preferences and price archive. The file stays on your device: protect it because it contains financial data."}</p>
+        <p className="hint">{it ? "Include watchlist, tutte le note, finestre e classifiche registrate, bozze salvate di posizioni e registro, simulazioni e impostazioni avvisi. Non include questionario, dati non salvati, preferenze grafiche o archivio prezzi. Il file resta sul dispositivo: custodiscilo perché contiene dati finanziari." : "Includes watchlist, all notes, registered windows and rankings, saved position and ledger drafts, simulations and alert settings. Excludes questionnaire, unsaved data, display preferences and price archive. The file stays on your device: protect it because it contains financial data."}</p>
         <button type="button" className="button" onClick={downloadBackup}>{it ? "Scarica backup JSON" : "Download JSON backup"}</button>{" "}
         <label className="button watchlistImport">{it ? "Ripristina backup JSON" : "Restore JSON backup"}<input type="file" accept=".json,application/json" onChange={importBackup} /></label>
       </details>
