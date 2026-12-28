@@ -12,6 +12,8 @@ import { screeningInsights, isKnownLeveraged } from "../lib/screening-insights.j
 import { categoryLabel } from "../lib/category-labels.js";
 import { fundFacts, groupListings, screenerGroup, trendStrength } from "../lib/screener-presentation.js";
 import { useScreenerTable } from "../lib/screener-table.js";
+import { ALL_FAMOUS_ETF_TICKERS } from "../lib/etfs.js";
+import { clearCachedQuotes, readCachedQuotes, saveCachedQuotes } from "../lib/quote-cache.js";
 import Navigation from "./navigation.js";
 import LoadingIndicator from "./loading-indicator.js";
 import PortfolioTools from "./portfolio-tools.js";
@@ -1262,6 +1264,7 @@ export default function Home() {
   const [maxTer, setMaxTer] = useState("");
   const [missing, setMissing] = useState("include");
   const [lastBatchAt, setLastBatchAt] = useState(null);
+  const [quoteCacheError, setQuoteCacheError] = useState(false);
   const [flowOpen, setFlowOpen] = useState(false);
   const [flowPeriod, setFlowPeriod] = useState("monthReturn");
   const [openHeaderKey, setOpenHeaderKey] = useState(null);
@@ -1424,30 +1427,50 @@ export default function Home() {
     const controller = new AbortController();
     abortRef.current = controller;
     setRows([]);
-    setTotal(0);
+    setTotal(ALL_FAMOUS_ETF_TICKERS.length);
     setLoaded(0);
     setLoading(true);
     setError("");
     setLastBatchAt(null);
+    setQuoteCacheError(false);
 
     try {
-      let page = 1;
-      let hasMore = true;
-      let acc = [];
-      while (hasMore) {
-        const r = await fetch(`/api/etfs?page=${page}&pageSize=${PAGE_SIZE}${force ? "&refresh=1" : ""}`, {
+      const tickers = ALL_FAMOUS_ETF_TICKERS;
+      let cached = new Map();
+      try {
+        if (force) clearCachedQuotes(localStorage, tickers);
+        else cached = readCachedQuotes(localStorage, tickers);
+      } catch {
+        setQuoteCacheError(true);
+      }
+      const showRows = () => {
+        const ordered = tickers.flatMap((ticker) => cached.has(ticker) ? [cached.get(ticker)] : []);
+        setRows(ordered);
+        setLoaded(ordered.length);
+      };
+      showRows();
+      const missing = tickers.filter((ticker) => !cached.has(ticker));
+      for (let index = 0; index < missing.length; index += PAGE_SIZE) {
+        const batch = missing.slice(index, index + PAGE_SIZE);
+        const query = new URLSearchParams({ tickers: batch.join(",") });
+        if (force) query.set("refresh", "1");
+        const r = await fetch(`/api/etfs?${query}`, {
           signal: controller.signal,
           cache: "no-store",
         });
         if (!r.ok) throw new Error(`API ETF ${r.status}`);
         const out = await r.json();
+        if (!Array.isArray(out.data) || out.data.length !== batch.length ||
+            batch.some((ticker) => !out.data.some((row) => row?.ticker === ticker))) throw new Error("Risposta ETF incompleta");
+        if (controller.signal.aborted) return;
         setLastBatchAt(out.generatedAt || null);
-        setTotal(out.total);
-        acc = [...acc, ...out.data];
-        setRows(acc);
-        setLoaded(acc.length);
-        hasMore = out.hasMore;
-        page += 1;
+        for (const row of out.data) cached.set(row.ticker, row);
+        try {
+          saveCachedQuotes(localStorage, out.data);
+        } catch {
+          setQuoteCacheError(true);
+        }
+        showRows();
       }
     } catch (e) {
       if (e.name !== "AbortError") setError(e.message || String(e));
@@ -1470,6 +1493,11 @@ export default function Home() {
         if (!Array.isArray(result.data) || result.data.length !== symbols.length) throw new Error(lang === "it" ? "Risposta incompleta" : "Incomplete response");
         const updates = new Map(result.data.map((row) => [row.ticker, row]));
         if (symbols.some((ticker) => !updates.has(ticker))) throw new Error(lang === "it" ? "Ticker mancanti nella risposta" : "Tickers missing from response");
+        try {
+          saveCachedQuotes(localStorage, result.data);
+        } catch {
+          setQuoteCacheError(true);
+        }
         setRows((current) => current.map((row) => updates.get(row.ticker) || row));
         setLastBatchAt(result.generatedAt || null);
       }
@@ -2003,6 +2031,7 @@ export default function Home() {
         <details><summary>{lang === "it" ? "Formula e limiti" : "Formula and limits"}</summary><p>{lang === "it" ? "Forza = 100 × (numero di medie sotto il prezzo) / 3, arrotondato. Se manca un dato l'indicatore non è disponibile. Anche variazioni minime possono produrre 100: non misura il rendimento o il rischio." : "Strength = 100 × (number of averages below price) / 3, rounded. Missing inputs make the indicator unavailable. Even tiny changes can score 100; it is not a measure of return or risk."}</p></details>
       </details>
       {loading ? <LoadingIndicator>{statusText}</LoadingIndicator> : <div className="status">{error ? <span className="error">{t.statusError}: {error}</span> : statusText}</div>}
+      {quoteCacheError && <p className="error" role="alert">{lang === "it" ? "Cache locale delle quotazioni non disponibile; alcune quotazioni potrebbero dover essere richieste nuovamente." : "Local quote cache unavailable; some quotes may need to be requested again."}</p>}
       <details className="dataStatus">
         <summary>{lang === "it" ? "Stato dei dati" : "Data status"}</summary>
         <p>{lang === "it" ? "Ultima risposta API" : "Last API response"}: {lastBatchAt ? new Date(lastBatchAt).toLocaleString(lang) : "-"} · {lang === "it" ? "Cache quotazioni fino a 10 minuti; la data di seduta non coincide necessariamente con l'aggiornamento." : "Quote cache up to 10 minutes; session date is not necessarily the retrieval time."}</p>
