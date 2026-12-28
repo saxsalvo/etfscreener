@@ -1095,17 +1095,17 @@ select {
 }
 
 .headerTooltip {
-  position: absolute;
-  left: 0;
-  top: calc(100% + 10px);
-  z-index: 20;
-  width: min(280px, 45vw);
+  width: min(320px, calc(100vw - 24px), var(--available-width, calc(100vw - 24px)));
+  max-height: min(240px, calc(100dvh - 24px), var(--available-height, calc(100dvh - 24px)));
+  overflow: auto;
   background: rgba(13, 24, 40, 0.98);
   color: #e3efff;
   border: 1px solid rgba(128, 173, 215, 0.35);
   border-radius: 8px;
   padding: 8px 10px;
-  font-size: 11px;
+  white-space: normal;
+  font-size: 13px;
+  font-weight: 400;
   line-height: 1.35;
   box-shadow: 0 12px 26px rgba(2, 10, 24, 0.6);
 }

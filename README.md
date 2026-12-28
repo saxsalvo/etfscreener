@@ -16,6 +16,8 @@ The application is for education and personal research. It is not investment adv
 - Provides simple/expert views, explainable indicators, historical comparison, PAC projection, and contribution-based rebalancing.
 - Offers a local-only questionnaire and declared-position review on the Portfolio page.
 
+The Markets ranking and base-100 chart identify each example by its descriptive exposure as well as its ticker; chart selection colors match the plotted lines.
+
 ## Metrics
 
 The screener's displayed price and technical indicators use Yahoo close when available, falling back to adjusted close. Its return columns use adjusted close only: if a required endpoint is missing, the return is unavailable, rather than replaced with an ordinary close or a different session. Yahoo adjustments are provider-dependent and can differ from a certified total-return series. The market overview, historical comparison and future-seasonality lab use adjusted closes as described below; the ledger uses ordinary closes with explicit distributions.

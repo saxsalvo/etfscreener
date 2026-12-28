@@ -1245,6 +1245,7 @@ export default function Home() {
     trendNeutral: lang === "it" ? "Neutro" : "Neutral",
     trendWeak: lang === "it" ? "Debole" : "Weak",
     trendUnavailable: lang === "it" ? "Non disponibile" : "Unavailable",
+    filterInfoLabel: lang === "it" ? "Informazioni colonna" : "Column information",
     columns: {
       ...I18N[lang].columns,
       category: lang === "it" ? "Cosa contiene" : "Exposure",
@@ -1361,7 +1362,7 @@ export default function Home() {
 
   useEffect(() => {
     function closeTooltipOnOutsideClick(event) {
-      if (!event.target?.closest?.(".columnHead, .filterPanel")) {
+      if (!event.target?.closest?.(".columnHead, .filterPanel, .headerTooltip")) {
         setOpenHeaderKey(null);
         setOpenFilterKey(null);
       }
@@ -1720,7 +1721,7 @@ export default function Home() {
     }
     if (key === "name") return <td className="name screenerSticky">
       <button type="button" className="fundDetailButton" onClick={() => setInstrumentModal(row)}>{row.name || row.ticker}</button>
-      <small>{row.ticker}{row.listings?.length > 1 ? ` · ${row.listings.map((item) => item.exchange || item.ticker).join(" / ")}` : row.exchange ? ` · ${row.exchange}` : ""}</small>
+      <small>{row.listings?.length > 1 ? row.listings.map((item) => item.ticker).join(" / ") : `${row.ticker}${row.exchange ? ` · ${row.exchange}` : ""}`}</small>
       {(row.priceQuality?.status === "invalid" || row.missingAdjusted > 0) && <small className="error">{lang === "it" ? "Verifica qualità dati" : "Check data quality"}</small>}
     </td>;
     if (key === "category") {
@@ -1972,7 +1973,7 @@ export default function Home() {
         <WatchlistManager watchlist={watchlist} setWatchlist={setWatchlist} lang={lang} />
       </details>
 
-      <div className="hint">{lang === "it" ? "Replica, distribuzione, copertura valutaria ed ETN non sono disponibili; l'esclusione usa solo le categorie note e può essere incompleta." : "Replication, distribution, currency hedging and ETNs are unavailable; exclusion uses only known categories and may be incomplete."}</div>
+      <div className="hint">{lang === "it" ? "Replica, distribuzione, copertura valutaria e struttura non sono disponibili in modo completo; alcune schede includono dati locali verificati. L'esclusione usa solo le categorie note e può essere incompleta." : "Replication, distribution, currency hedging and structure are not comprehensively available; some factsheets include locally verified data. Exclusion uses only known categories and may be incomplete."}</div>
       <div className="hint">{lang === "it" ? "I rendimenti usano chiusure rettificate Yahoo, senza sostituire i dati mancanti. Le rettifiche dipendono dal fornitore e non includono imposte o costi di negoziazione. Il prezzo e gli indicatori tecnici seguono le chiusure disponibili." : "Returns use Yahoo adjusted closes without replacing missing data. Adjustments depend on the provider and exclude taxes and trading costs. Price and technical indicators use available closes."}</div>
       <details className="dataStatus">
         <summary>{lang === "it" ? "Come leggere la forza del trend" : "How to read trend strength"}</summary>
@@ -2026,14 +2027,14 @@ export default function Home() {
                     dir={sort.dir}
                     helpText={t.columnHelp[key]}
                     isOpen={openHeaderKey === key}
-                    onToggle={() => setOpenHeaderKey((prev) => (prev === key ? null : key))}
+                    onHeaderOpenChange={(open) => { setOpenHeaderKey(open ? key : null); if (open) setOpenFilterKey(null); }}
                     onSort={() => doSort(key)}
                     filterType={key === "insights" ? null : NUMERIC_COLUMN_KEYS.has(key) ? "numeric" : "categorical"}
                     filterOptions={columnOptionsMap[key]}
                     formatFilterOption={key === "category" ? (category) => categoryLabel(category, lang) : key === "trend" ? (value) => localizedTrendLabel(value, t) : key === "smaCross" ? (value) => value === "golden" ? "Golden" : value === "death" ? "Death" : (lang === "it" ? "Non disponibile" : "Unavailable") : undefined}
                     filterValue={columnFilters[key]}
                     isFilterOpen={openFilterKey === key}
-                    onFilterOpenChange={(open) => setOpenFilterKey(open ? key : null)}
+                    onFilterOpenChange={(open) => { setOpenFilterKey(open ? key : null); if (open) setOpenHeaderKey(null); }}
                     onFilterChange={(value) => setColumnFilters((prev) => ({ ...prev, [key]: value }))}
                     onClearFilter={() =>
                       setColumnFilters((prev) => {
@@ -2232,7 +2233,7 @@ function ColumnHeader({
   dir,
   helpText,
   isOpen,
-  onToggle,
+  onHeaderOpenChange,
   onSort,
   filterType,
   filterOptions,
@@ -2252,16 +2253,16 @@ function ColumnHeader({
 
   return (
     <span className="columnHead">
-      <button
-        type="button"
-        className="columnLabel"
-        onClick={(event) => {
-          event.stopPropagation();
-          onToggle();
-        }}
-      >
-        <span>{label}</span>
-      </button>
+      <Popover.Root open={isOpen} onOpenChange={onHeaderOpenChange}>
+        <Popover.Trigger className="columnLabel"><span>{label}</span></Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Positioner className="filterPositioner" side="top" sideOffset={8} align="start" collisionPadding={12}>
+            <Popover.Popup className="headerTooltip" aria-label={`${t.filterInfoLabel}: ${label}`}>
+              {helpText || label}
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
       {!disableSort && <button
         type="button"
         className={`sortArrowButton ${isActive ? "active" : ""}`}
@@ -2300,7 +2301,6 @@ function ColumnHeader({
           </Popover.Positioner>
         </Popover.Portal>
       </Popover.Root>}
-      {isOpen && <span className="headerTooltip" role="tooltip">{helpText || label}</span>}
     </span>
   );
 }
@@ -2458,7 +2458,7 @@ function InstrumentModal({ row, lang, t, focusTrend = false, watchlist, onToggle
         <dt>{lang === "it" ? "Replica" : "Replication"}</dt><dd>{facts.replication === "physical" ? (lang === "it" ? "Fisica" : "Physical") : unknown}</dd>
         <dt>{lang === "it" ? "Copertura valutaria" : "Currency hedging"}</dt><dd>{unknown}</dd>
         <dt>{lang === "it" ? "Domicilio" : "Domicile"}</dt><dd>{facts.domicile === "Ireland" ? (lang === "it" ? "Irlanda" : "Ireland") : unknown}</dd>
-        <dt>UCITS</dt><dd>{facts.ucits === false ? (lang === "it" ? "No" : "No") : unknown}</dd>
+        <dt>UCITS</dt><dd>{facts.ucits === false ? "No" : unknown}</dd>
         <dt>{lang === "it" ? "Dimensione del fondo" : "Fund size"}</dt><dd>{row.netAssets == null ? unknown : `${formatAum(row.netAssets)} · ${lang === "it" ? "valuta non verificata" : "currency unverified"}`}</dd>
         <dt>{lang === "it" ? "Seduta dei prezzi" : "Price session"}</dt><dd>{row.lastDate ? new Date(row.lastDate).toLocaleDateString(lang === "it" ? "it-IT" : "en-US") : unknown}</dd>
         <dt>{lang === "it" ? "Fonte e aggiornamento" : "Source and retrieved"}</dt><dd>Yahoo Finance · {row.fetchedAt ? new Date(row.fetchedAt).toLocaleString(lang === "it" ? "it-IT" : "en-US") : unknown}</dd>
