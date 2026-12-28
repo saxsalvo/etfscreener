@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { cloneElement, Fragment, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Popover } from "@base-ui/react/popover";
 
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
@@ -164,6 +165,7 @@ const I18N = {
     filterClear: "Rimuovi filtro",
     filterSearchPlaceholder: "Cerca valore...",
     filterNoOptions: "Nessun valore",
+    filterShowMore: "Mostra altri",
     refreshQuotes: "Aggiorna quotazioni",
     capitalFlows: "Forza relativa",
     simulations: "Simulazioni",
@@ -640,6 +642,7 @@ const I18N = {
     filterClear: "Clear filter",
     filterSearchPlaceholder: "Search value...",
     filterNoOptions: "No values",
+    filterShowMore: "Show more",
     refreshQuotes: "Refresh quotes",
     capitalFlows: "Relative strength",
     simulations: "Simulations",
@@ -1413,7 +1416,7 @@ export default function Home() {
 
   useEffect(() => {
     function closeTooltipOnOutsideClick(event) {
-      if (!event.target?.closest?.(".columnHead")) {
+      if (!event.target?.closest?.(".columnHead, .filterPanel")) {
         setOpenHeaderKey(null);
         setOpenFilterKey(null);
       }
@@ -1971,7 +1974,7 @@ export default function Home() {
           <button className="button" onClick={() => { setColumnFilters({}); setOpenFilterKey(null); }}>Azzera filtri colonne</button>
         </Field>
         <Field label={lang === "it" ? "Strumenti complessi" : "Complex instruments"}>
-          <label><input type="checkbox" checked={excludeLeveraged} onChange={(event) => setExcludeLeveraged(event.target.checked)} /> {lang === "it" ? "Escludi leva/inversi noti" : "Exclude known leveraged/inverse"}</label>
+          <label className="checkField"><input type="checkbox" checked={excludeLeveraged} onChange={(event) => setExcludeLeveraged(event.target.checked)} /> {lang === "it" ? "Escludi leva/inversi noti" : "Exclude known leveraged/inverse"}</label>
         </Field>
         <Field label={lang === "it" ? "Esempi di filtri (non consigli)" : "Example filters (not advice)"}>
           <select value="" onChange={(event) => applyScreeningPreset(event.target.value)}>
@@ -2062,7 +2065,7 @@ export default function Home() {
         <Table className={`table ${viewMode === "simple" ? "screenerSimpleTable" : ""}`}>
           <colgroup>
             {orderedVisibleColumns.map((key) => (
-              <col key={`col-${key}`} className={`tableCol-${key}`} style={COLUMN_WIDTHS[key] ? { width: COLUMN_WIDTHS[key] } : undefined} />
+              <col key={`col-${key}`} className={`tableCol-${key}`} style={COLUMN_WIDTHS[key] ? { width: `max(140px, ${COLUMN_WIDTHS[key]})` } : undefined} />
             ))}
           </colgroup>
           <thead>
@@ -2084,7 +2087,7 @@ export default function Home() {
                     formatFilterOption={key === "category" ? (category) => categoryLabel(category, lang) : key === "trend" ? (value) => localizedTrendLabel(value, t) : undefined}
                     filterValue={columnFilters[key]}
                     isFilterOpen={openFilterKey === key}
-                    onToggleFilter={() => setOpenFilterKey((prev) => (prev === key ? null : key))}
+                    onFilterOpenChange={(open) => setOpenFilterKey(open ? key : null)}
                     onFilterChange={(value) => setColumnFilters((prev) => ({ ...prev, [key]: value }))}
                     onClearFilter={() =>
                       setColumnFilters((prev) => {
@@ -2290,7 +2293,7 @@ function ColumnHeader({
   formatFilterOption,
   filterValue,
   isFilterOpen,
-  onToggleFilter,
+  onFilterOpenChange,
   onFilterChange,
   onClearFilter,
   t,
@@ -2325,34 +2328,33 @@ function ColumnHeader({
       >
         <span className={`sortArrow ${isActive ? "active" : ""}`}>{sortChar}</span>
       </button>}
-      {filterType && (
-        <button
-          type="button"
+      {filterType && <Popover.Root open={isFilterOpen} onOpenChange={onFilterOpenChange}>
+        <Popover.Trigger
           className={`filterButton ${hasFilter ? "active" : ""}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggleFilter();
-          }}
           aria-label={`${t.filterButtonLabel}: ${label}`}
           title={t.filterButtonLabel}
         >
-          <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
             <path d="M1 1.8h14L9.6 8.4v5l-3.2 1.8v-6.8L1 1.8z" fill="currentColor" />
           </svg>
-        </button>
-      )}
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Positioner className="filterPositioner" sideOffset={8} align="start" collisionPadding={12}>
+            <Popover.Popup className="filterPanel" aria-label={`${t.filterButtonLabel}: ${label}`}>
+              <ColumnFilterPanel
+                type={filterType}
+                options={filterOptions || []}
+                formatOption={formatFilterOption}
+                value={filterValue}
+                onChange={onFilterChange}
+                onClear={onClearFilter}
+                t={t}
+              />
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>}
       {isOpen && <span className="headerTooltip" role="tooltip">{helpText || label}</span>}
-      {isFilterOpen && (
-        <ColumnFilterPanel
-          type={filterType}
-          options={filterOptions || []}
-          formatOption={formatFilterOption}
-          value={filterValue}
-          onChange={onFilterChange}
-          onClear={onClearFilter}
-          t={t}
-        />
-      )}
     </span>
   );
 }
@@ -2365,11 +2367,12 @@ function ColumnFilterPanel({ type, options, value, onChange, onClear, t, formatO
     const min = value?.min ?? "";
     const max = value?.max ?? "";
     return (
-      <div className="headerTooltip filterPanel" role="dialog" onClick={(e) => e.stopPropagation()}>
+      <>
         <div className="filterRangeRow">
           <input
             type="number"
             className="filterRangeInput"
+            aria-label={t.filterMin}
             placeholder={t.filterMin}
             value={min}
             onChange={(e) => onChange({ min: e.target.value, max })}
@@ -2377,13 +2380,14 @@ function ColumnFilterPanel({ type, options, value, onChange, onClear, t, formatO
           <input
             type="number"
             className="filterRangeInput"
+            aria-label={t.filterMax}
             placeholder={t.filterMax}
             value={max}
             onChange={(e) => onChange({ min, max: e.target.value })}
           />
         </div>
         <button type="button" className="button small ghost" onClick={onClear}>{t.filterClear}</button>
-      </div>
+      </>
     );
   }
 
@@ -2396,10 +2400,11 @@ function ColumnFilterPanel({ type, options, value, onChange, onClear, t, formatO
   }
 
   return (
-    <div className="headerTooltip filterPanel" role="dialog" onClick={(e) => e.stopPropagation()}>
+    <>
       {options.length > 8 && (
         <input
           className="filterSearchInput"
+          aria-label={t.filterSearchPlaceholder}
           value={query}
           onChange={(e) => { setQuery(e.target.value); setVisibleCount(50); }}
           placeholder={t.filterSearchPlaceholder}
@@ -2414,13 +2419,13 @@ function ColumnFilterPanel({ type, options, value, onChange, onClear, t, formatO
         ))}
         {visibleCount < filteredOptions.length && (
           <button type="button" className="button small" onClick={() => setVisibleCount((count) => count + 50)}>
-            {t === I18N.it ? "Mostra altri" : "Show more"} ({Math.min(visibleCount, filteredOptions.length)}/{filteredOptions.length})
+            {t.filterShowMore} ({Math.min(visibleCount, filteredOptions.length)}/{filteredOptions.length})
           </button>
         )}
         {!filteredOptions.length && <div className="muted">{t.filterNoOptions}</div>}
       </div>
       <button type="button" className="button small ghost" onClick={() => onChange([])}>{t.filterClear}</button>
-    </div>
+    </>
   );
 }
 

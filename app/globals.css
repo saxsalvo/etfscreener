@@ -576,9 +576,10 @@ select {
 .filters {
   display: grid;
   grid-template-columns: repeat(7, minmax(170px, 1fr));
-  gap: 12px;
+  gap: 16px;
   align-items: end;
-  padding: 14px;
+  margin-top: 12px;
+  padding: 20px;
   background: linear-gradient(180deg, rgba(17, 30, 49, 0.92), rgba(12, 24, 40, 0.92));
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -589,15 +590,17 @@ select {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .field label,
 .fieldLabel {
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
   color: #b8cbe2;
 }
 
-.field input,
+.field input:not([type="checkbox"]):not([type="radio"]),
 .field select,
 .button,
 .multiTrigger {
@@ -663,9 +666,10 @@ select {
 .multiOption {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 4px;
+  gap: 10px;
+  padding: 8px;
   border-radius: 7px;
+  cursor: pointer;
 }
 
 .multiOption:hover {
@@ -674,6 +678,38 @@ select {
 
 .multiOption input {
   accent-color: #66b7ff;
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+}
+
+.multiOption span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.field .checkField,
+.seasonResearchForm .checkField {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.checkField input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
 }
 
 .chipRow {
@@ -812,7 +848,7 @@ select {
   text-align: left;
   font-size: 13px;
   white-space: nowrap;
-  padding: 11px 10px;
+  padding: 12px 10px;
   border-bottom: 1px solid var(--border);
   background: linear-gradient(180deg, #23334c, #1e2f48);
 }
@@ -896,8 +932,10 @@ select {
 
 .columnHead {
   position: relative;
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  width: 100%;
+  min-width: 0;
 }
 
 .columnLabel {
@@ -909,7 +947,13 @@ select {
   font-weight: 700;
   display: inline-flex;
   align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
   gap: 8px;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .columnLabel:hover {
@@ -929,6 +973,7 @@ select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 18px;
   min-width: 18px;
 }
 
@@ -940,27 +985,47 @@ select {
   background: transparent;
   border: none;
   color: inherit;
-  opacity: 0.55;
-  padding: 0;
+  opacity: 0.8;
+  padding: 6px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 16px;
+  flex: 0 0 28px;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 7px;
 }
 
 .filterButton:hover {
-  opacity: 0.9;
+  opacity: 1;
+  background: var(--panel-3);
 }
 
-.filterButton.active {
+.filterButton.active,
+.filterButton[data-popup-open] {
   opacity: 1;
-  color: #7cd6ff;
+  color: var(--accent);
+  background: var(--panel-3);
+}
+
+.filterPositioner {
+  z-index: 80;
 }
 
 .filterPanel {
-  width: min(230px, 60vw);
-  z-index: 25;
+  width: min(290px, calc(100vw - 24px), var(--available-width, calc(100vw - 24px)));
+  max-height: min(360px, calc(100dvh - 24px), var(--available-height, calc(100dvh - 24px)));
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 16px 40px rgba(20, 40, 60, 0.2);
+  white-space: normal;
+  font-size: 13px;
+  font-weight: 400;
   cursor: default;
 }
 
@@ -975,13 +1040,26 @@ select {
   flex: 1;
 }
 
+.filterRangeInput,
+.filterSearchInput {
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel);
+  font: inherit;
+}
+
 .filterSearchInput {
   width: 100%;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .filterOptionsList {
-  max-height: 180px;
+  max-height: min(220px, 40dvh);
+  overscroll-behavior: contain;
 }
 
 .headerTooltip {
@@ -1721,19 +1799,19 @@ select {
   :root {
     color-scheme: light;
     --bg: #f5f7fa;
-    --bg-soft: #edf2f7;
+    --bg-soft: #eef3f8;
     --panel: #ffffff;
-    --panel-2: #f5f8fc;
-    --panel-3: #e8eff7;
-    --border: #c4d0de;
-    --text: #15283c;
-    --muted: #465e73;
-    --accent: #145594;
+    --panel-2: #f7f9fc;
+    --panel-3: #eaf1f8;
+    --border: #d3dee9;
+    --text: #182b3f;
+    --muted: #51677c;
+    --accent: #155e9d;
     --accent-2: #086c5c;
     --positive: #086b4c;
     --negative: #a9233c;
     --warning: #805100;
-    --shadow: 0 4px 16px rgba(20, 40, 60, 0.08);
+    --shadow: 0 8px 24px rgba(20, 40, 60, 0.05);
   }
 
   body {
@@ -2032,24 +2110,27 @@ select {
 
 .seasonResearchForm {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   align-items: end;
-  gap: 12px;
+  gap: 16px;
   margin: 20px 0 12px;
-  padding: 18px;
+  padding: clamp(18px, 2vw, 24px);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--panel);
+  box-shadow: var(--shadow);
 }
 
 .seasonResearchForm label {
   display: grid;
-  gap: 6px;
+  min-width: 0;
+  gap: 7px;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 
-.seasonResearchForm input,
+.seasonResearchForm input:not([type="checkbox"]):not([type="radio"]),
 .seasonResearchForm select,
 .seasonResultsHead select {
   min-width: 0;
@@ -2059,6 +2140,14 @@ select {
   border-radius: 8px;
   color: var(--text);
   background: var(--panel);
+}
+
+.seasonResearchForm .actions {
+  margin: 0;
+}
+
+.seasonResearchForm .actions .button {
+  min-height: 42px;
 }
 
 .seasonResearchNotice {
@@ -2401,7 +2490,7 @@ select {
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   margin: 18px 0;
   padding: 6px;
   border: 1px solid var(--border);
@@ -2412,7 +2501,8 @@ select {
 .appNavigation a {
   padding: 10px 14px;
   border-radius: 8px;
-  color: var(--text);
+  color: var(--muted);
+  font-weight: 600;
   text-decoration: none;
 }
 
@@ -2420,6 +2510,10 @@ select {
 .appNavigation a.active {
   background: var(--panel-3);
   color: var(--accent);
+}
+
+.appNavigation a.active {
+  box-shadow: inset 0 0 0 1px rgba(21, 94, 157, 0.12);
 }
 
 .appNavigation a:focus-visible {
